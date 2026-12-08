@@ -167,7 +167,7 @@ E:\agy-telemetry-monitor\
    ```
    若修改了 `sidecars/telemetry_panel/main.mjs` 或 `core/*.mjs`，需在 AGY 插件管理页将 **「AGY 监测面板」** 关闭再打开一次（或重启 AGY）以重新拉起后端进程；仅修改前端 HTML/CSS/JS 时重新打开侧边栏面板即可。
 3. **Git 仓库与远端同步**：
-   - 本地独立 Git 仓库位于 `E:\agy-telemetry-monitor`，远端 `origin` 指向 `https://github.com/ultraman-xiaoxin/AGY-agy-telemetry-monitor-.git`（默认分支 `main`）。
+   - 本地独立 Git 仓库位于 `E:\agy-telemetry-monitor`，远端 `origin` 指向 `https://github.com/ultraman-xiaoxin/agy-telemetry-monitor.git`（默认分支 `main`）。
 4. **已知遗留清理项**：原工作区路径 `e:\软件工程课程设计\agy-telemetry-monitor` 下所有文件已清空，仅余空文件夹因当前 AGY 进程的工作目录句柄占用尚未删除，重启 AGY 后可安全删除。
 
 ---

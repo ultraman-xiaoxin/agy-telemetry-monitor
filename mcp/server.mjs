@@ -1,3 +1,4 @@
+#!/usr/bin/env node
 /**
  * Zero-dependency MCP Stdio JSON-RPC 2.0 server (v2.0.0) exposing compliant
  * read-only AGY telemetry tools (`agy_telemetry_*`).

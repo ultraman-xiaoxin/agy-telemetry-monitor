@@ -31,10 +31,12 @@ const INCLUDE_ITEMS = [
   'tests',
   '.gitignore',
   'hooks.json',
+  'LICENSE',
   'mcp_config.json',
   'package.json',
   'plugin.json',
   'README.md',
+  'smithery.yaml',
 ];
 
 mkdirSync(distDir, { recursive: true });

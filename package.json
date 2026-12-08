@@ -2,8 +2,29 @@
   "name": "agy-telemetry-monitor",
   "version": "2.6.0",
   "type": "module",
-  "description": "AGY 监测插件 (v2.6.0)：Crisp Light Bento 工作台 UI（#F6F7F9/#FFFFFF）、靛紫微块分段进度条、7×2h 与 84 天紫调热力图、本地只读 Token 分析、官方 API 模型参考费用、实时 AI 调用流、进程监视与合规免 TUN 代理助手。",
+  "description": "Official-compliant local read-only MCP server, telemetry monitor, and Non-TUN proxy assistant for Google Antigravity (AGY).",
+  "main": "./mcp/server.mjs",
+  "bin": {
+    "agy-telemetry-monitor": "./mcp/server.mjs"
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ultraman-xiaoxin/agy-telemetry-monitor.git"
+  },
+  "homepage": "https://github.com/ultraman-xiaoxin/agy-telemetry-monitor#readme",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "antigravity",
+    "agy",
+    "telemetry",
+    "monitor",
+    "proxy"
+  ],
   "scripts": {
+    "start": "node mcp/server.mjs",
     "test": "node --test tests/*.test.mjs",
     "preview": "node scripts/dev-preview.mjs",
     "smoke": "node scripts/smoke-check.mjs",

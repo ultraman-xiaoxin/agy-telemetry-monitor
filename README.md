@@ -1,5 +1,7 @@
 # AGY 监测面板 (`agy-telemetry-monitor` v2.6.0)
 
+**Official-compliant local read-only MCP server, telemetry monitor, and Non-TUN proxy assistant for Google Antigravity (AGY).**
+
 > **官方合规与零封号风险声明**：本插件**严格遵守 Google Antigravity (AGY) 官方协议、服务条款与插件规范，无任何违背官方规则的操作，不存在封号风险**。所有监测均基于本地只读文件与官方标准扩展接口实现，**零客户端修改、零配置篡改、零 DLL 注入、零内存补丁、零 TLS/MITM 流量劫持、零账号凭证读取或外部遥测上传**。详见 [合规性与安全设计](./docs/COMPLIANCE_AND_SECURITY.md)。
 
 面向 Google Antigravity (AGY) 的**官方合规本地只读监测与免 TUN 代理助手插件**。聚焦提供 AGY 原生之外的量化分析、客户端主题原生同步、实时 AI 调用流、本地进程只读监视，以及零客户端修改的**免 TUN 代理助手**。
@@ -97,6 +99,21 @@ macOS / Linux:
 bash ./scripts/install-global.sh
 ```
 
+### 标准 MCP Server 配置（通用客户端）
+
+在任意支持 Model Context Protocol (MCP) 的客户端配置文件中添加以下 `mcpServers` 配置即可通过 `stdio` 启动只读监测服务：
+
+```json
+{
+  "mcpServers": {
+    "agy-telemetry-monitor": {
+      "command": "node",
+      "args": ["/path/to/agy-telemetry-monitor/mcp/server.mjs"]
+    }
+  }
+}
+```
+
 ### 独立预览、校验与发布打包
 
 ```powershell
@@ -108,9 +125,10 @@ npm run package # 生成纯净发布压缩包至 dist/ 并计算 SHA256
 
 ---
 
-## 文档索引
+## 文档索引与开源协议
 
 - [项目交接文档](./docs/HANDOFF.md)
 - [系统架构设计](./docs/ARCHITECTURE.md)
 - [合规性与安全设计](./docs/COMPLIANCE_AND_SECURITY.md)
 - [数据模型与接口契约](./docs/DATA_MODEL.md)
+- [MIT License](./LICENSE)
