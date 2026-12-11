@@ -75,42 +75,21 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(html, /\/preload\.js/);
     assert.match(html, /<script src="\/app\.js"><\/script>/);
     assert.match(html, /<meta name="color-scheme" content="light dark"/);
-    assert.match(html, /bento-shell/);
-    assert.match(html, /overview-heatmap-wrap/);
-    assert.match(html, /theme-mode-group/);
-    assert.match(html, /data-theme-mode="paper"/);
-    assert.match(html, /accent-picker/);
-    assert.match(html, /accent-color-input/);
-    assert.match(html, /stroke-width="1\.5"/);
-    assert.match(html, /proxy-master-toggle/);
-    assert.match(html, /proxy-reapply-btn/);
-    assert.match(html, /proxy-restart-banner/);
-    assert.doesNotMatch(html, /type="module"/);
-    assert.doesNotMatch(html, /theme-btn/);
-    assert.doesNotMatch(html, /id="config-form"/);
-    assert.doesNotMatch(html, /save-price-btn/);
+    // The Five Realms replaces the former Bento theme picker and palette.
+    assert.ok(html.includes('id="agy-character-atlas"'), 'Five Realms UI is served');
+    for (const id of ['ca-art-data', 'ca-sidebar-art-data', 'ca-tea-video-data', 'ca-nocturne-video-data', 'ca-tidal-video-data', 'ca-moon-video-data', 'ca-silver-video-data', 'proxy-master-toggle', 'proxy-reapply-btn', 'proxy-restart-banner']) {
+      assert.ok(html.includes('id="' + id + '"'), id + ' is preserved');
+    }
+    for (let scene = 0; scene < 5; scene++) assert.ok(html.includes('data-scene-go="' + scene + '"'), 'Scene navigation ' + scene);
+    assert.ok(!html.includes('type="module"'), 'Classic scripts only');
+    assert.ok(!html.includes('id="config-form"'), 'No legacy custom pricing form');
+    assert.ok(!html.includes('save-price-btn'), 'No legacy price override');
 
-    const css = await (await fetch(`${base}/styles.css`)).text();
-    assert.match(css, /#f6f7f9/i);
-    assert.match(css, /#ffffff/i);
-    assert.match(css, /#eaecef/i);
-    assert.match(css, /#635bff/i);
-    assert.match(css, /#ecebfe/i);
-    assert.match(css, /#f2f4f7/i);
-    assert.match(css, /dashed/);
-    assert.match(css, /rgba\(16,\s*24,\s*40,\s*0\.03\)/);
-    assert.match(css, /in oklab/);
-    assert.match(css, /\.ui-switch/);
-    assert.match(css, /@container/);
-    assert.match(css, /@starting-style/);
+    const css = await (await fetch(base + '/styles.css')).text();
+    for (const rule of ['.ca-product', '.ca-nav', '.ca-scene-video', '.tm-viewport', 'backdrop-filter', 'prefers-reduced-motion']) assert.ok(css.includes(rule), rule);
 
-    const js = await (await fetch(`${base}/app.js`)).text();
-    assert.match(js, /startViewTransition/);
-    assert.match(js, /renderBlockMeter/);
-    assert.match(js, /renderOverviewHeatmap/);
-    assert.match(js, /applyThemeMode/);
-    assert.match(js, /applyThemeColor/);
-    assert.match(js, /--heat-pct/);
+    const js = await (await fetch(base + '/app.js')).text();
+    for (const contract of ['sidecarFetch', 'window.sidecar?.fetch', 'applySnapshot', 'ca-reduced', 'video.play()', 'ca-scene-video']) assert.ok(js.includes(contract), contract);
 
     // Verify all registered route handlers are strictly synchronous (sidecar_sdk compatibility)
     for (const r of app.routes) {

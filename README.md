@@ -1,5 +1,7 @@
 # AGY 监测面板 (`agy-telemetry-monitor` v2.6.0)
 
+当前前端：**五境观测录**，包含五境立绘、宽屏循环背景视频及窄侧栏布局。详见 [UI 说明](./docs/FIVE_REALMS_UI.md)。
+
 **Official-compliant local read-only MCP server, telemetry monitor, and Non-TUN proxy assistant for Google Antigravity (AGY).**
 
 > **官方合规与零封号风险声明**：本插件**严格遵守 Google Antigravity (AGY) 官方协议、服务条款与插件规范，无任何违背官方规则的操作，不存在封号风险**。所有监测均基于本地只读文件与官方标准扩展接口实现，**零客户端修改、零配置篡改、零 DLL 注入、零内存补丁、零 TLS/MITM 流量劫持、零账号凭证读取或外部遥测上传**。详见 [合规性与安全设计](./docs/COMPLIANCE_AND_SECURITY.md)。
