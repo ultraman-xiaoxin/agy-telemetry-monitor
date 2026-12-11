@@ -58,14 +58,46 @@
 
 ---
 
-### 6. 自定义界面主题、主题色与可选扩展皮肤包
+### 6. 自定义界面主题、主题色与界面皮肤切换器
 
 - **原生跟随 + 四种界面主题自由切换（含自然渐变过渡）**：默认通过 `/preload.js` 原生跟随 AGY 客户端深/浅色模式，支持在侧边栏随时切换 **跟随 / 浅色 / 暖纸 / 深色** 四种界面风格并本地持久化；切换主题模式与强调色时自动采用 View Transitions 交叉渐变过渡（自动兼容 `prefers-reduced-motion`）。
 - **自定义主题色联动**：内置 6 种预设强调色（靛紫、碧绿、晴蓝、玫红、琥珀、炭黑）及自定义拾色器，微块进度条、热力图渐变、激活状态与图表配色实时联动。
-- **可选独立扩展皮肤包 + 一键渐变切换**：主仓库保持极简轻量，扩展视觉皮肤（如包含五境立绘与懒加载视频背景的 **五境观测录**）以独立仓库按需安装至 `${PLUGIN_DATA}/themes/`。未安装时弹窗展示一键安装命令，安装后侧边栏直接解锁一键切换与全屏自然渐变过渡，卸载即可无感回退默认 Bento 主题。
-  - 可选主题包仓库：**[agy-telemetry-theme-five-realms](https://github.com/ultraman-xiaoxin/agy-telemetry-theme-five-realms)**
+- **侧边栏界面皮肤一键切换**：侧边栏底部「界面皮肤」支持在默认 **Crisp Bento** 与已安装的可选皮肤包之间一键切换，切换全程配有全屏自然渐变过渡幕布（零白屏闪烁）；未安装时点击可查看安装指引与一键复制命令。
 
-![自定义深色主题与碧绿强调色](./docs/images/theme-dark-custom.png)
+![自定义深色主题、碧绿强调色与界面皮肤切换器](./docs/images/theme-dark-custom.png)
+
+---
+
+### 7. 可选主题包（DLC）：五境观测录 (`five-realms`)
+
+主仓库保持极简轻量，追求沉浸式美术体验的用户可按需选择性安装独立维护的主题扩展包 —— **[五境观测录 (`agy-telemetry-theme-five-realms`)](https://github.com/ultraman-xiaoxin/agy-telemetry-theme-five-realms)**（贡献者：[sphnix-lab](https://github.com/sphnix-lab)）：
+
+- **按需安装、零主仓库负担**：主题资源独立安装至 `${PLUGIN_DATA}/themes/five-realms/`，不占用主插件仓库与基础安装包体积；将内联媒体拆分为 `.webp` 立绘与按场景懒加载 `.webm` 宽屏视频背景，支持 2.5D WebGL 动效与窄侧栏自适应，卸载即可无感回退默认 Bento 主题。
+- **五大沉浸场景**：对应 **01 总览 · 晨光茶室**、**02 调用 · 月下协奏**、**03 热力图 · 潮汐庭院**、**04 费用 · 月门账阁**、**05 代理 · 银白结界**，顶部支持随时点击「切换默认主题」丝滑切回 Bento 面板。
+
+**快速安装 DLC 主题包（Windows / macOS / Linux）：**
+
+```powershell
+# Windows (PowerShell)
+git clone https://github.com/ultraman-xiaoxin/agy-telemetry-theme-five-realms.git
+cd agy-telemetry-theme-five-realms
+.\scripts\install-theme.ps1
+```
+
+```bash
+# macOS / Linux
+git clone https://github.com/ultraman-xiaoxin/agy-telemetry-theme-five-realms.git
+cd agy-telemetry-theme-five-realms
+bash ./scripts/install-theme.sh
+```
+
+> 更多场景预览（潮汐庭院、月门账阁、银白结界）与卸载指南详见 **[DLC 主题包仓库 README](https://github.com/ultraman-xiaoxin/agy-telemetry-theme-five-realms)**。
+
+**实机效果预览（晨光茶室 / 月下协奏）：**
+
+![DLC 五境观测录 — 晨光茶室](./docs/images/dlc-five-realms-morning-tea.png)
+
+![DLC 五境观测录 — 月下协奏](./docs/images/dlc-five-realms-nocturne.png)
 
 ---
 
@@ -119,7 +151,7 @@ bash ./scripts/install-global.sh
 ### 独立预览、校验与发布打包
 
 ```powershell
-npm test        # 运行 8 个测试文件共 23 条测试用例（含真实 PowerShell AST 检查）
+npm test        # 运行 9 个测试文件共 25 条测试用例（含真实 PowerShell AST 检查）
 npm run smoke   # 只读扫描本机 transcript 与进程
 npm run preview # 本地独立预览 http://127.0.0.1:4189/
 npm run package # 生成纯净发布压缩包至 dist/ 并计算 SHA256
