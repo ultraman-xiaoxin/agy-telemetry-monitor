@@ -77,6 +77,8 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(html, /<meta name="color-scheme" content="light dark"/);
     assert.match(html, /bento-shell/);
     assert.match(html, /overview-heatmap-wrap/);
+    assert.match(html, /theme-pack-picker/);
+    assert.match(html, /theme-pack-dialog/);
     assert.match(html, /theme-mode-group/);
     assert.match(html, /data-theme-mode="paper"/);
     assert.match(html, /accent-picker/);

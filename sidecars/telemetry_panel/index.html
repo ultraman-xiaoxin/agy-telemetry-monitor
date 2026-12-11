@@ -7,6 +7,24 @@
   <title>AGY 监测面板</title>
   <script src="/preload.js"></script>
   <link rel="stylesheet" href="/styles.css" />
+  <script>
+    (function () {
+      try {
+        var raw = sessionStorage.getItem('agy_tm_skin_transition');
+        if (!raw) return;
+        var info = JSON.parse(raw);
+        if (!info || Date.now() - Number(info.ts || 0) > 5000) {
+          sessionStorage.removeItem('agy_tm_skin_transition');
+          return;
+        }
+        var docEl = document.documentElement;
+        docEl.dataset.skinEntering = '1';
+        if (info.fromBg) docEl.style.setProperty('--skin-veil-from', String(info.fromBg));
+        if (info.toBg) docEl.style.setProperty('--skin-veil-to', String(info.toBg));
+        if (info.toAccent) docEl.style.setProperty('--skin-veil-accent', String(info.toAccent));
+      } catch (_e) {}
+    })();
+  </script>
 </head>
 <body>
   <div class="bento-shell">
@@ -80,6 +98,23 @@
         <div class="sidebar-status-row">
           <span id="live-dot" class="status-dot active"></span>
           <span id="live-label">实时监测 · 2秒</span>
+        </div>
+        <div class="theme-pack-picker" id="theme-pack-picker">
+          <div class="theme-pack-head">
+            <span class="accent-label">界面皮肤</span>
+            <button type="button" class="theme-pack-refresh" id="theme-pack-refresh-btn" title="重新扫描已安装扩展皮肤" aria-label="重新扫描扩展皮肤">
+              <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8" />
+                <path d="M21 3v5h-5" />
+              </svg>
+            </button>
+          </div>
+          <div class="theme-pack-list" id="theme-pack-list" role="group" aria-label="界面皮肤切换">
+            <button type="button" class="theme-pack-btn active" data-pack-id="default" aria-pressed="true">
+              <span class="theme-pack-name">Crisp Bento</span>
+              <span class="theme-pack-tag">默认</span>
+            </button>
+          </div>
         </div>
         <div class="theme-mode-picker" id="theme-mode-picker">
           <span class="accent-label">界面主题</span>
@@ -620,6 +655,30 @@
       </div>
     </div>
   </div>
+  <dialog id="theme-pack-dialog" class="theme-pack-dialog" aria-labelledby="theme-pack-dialog-title">
+    <div class="theme-pack-dialog-head">
+      <div>
+        <h3 id="theme-pack-dialog-title">安装可选扩展皮肤包</h3>
+        <p class="hint" id="theme-pack-dialog-desc"></p>
+      </div>
+      <button type="button" class="ui-btn" id="theme-pack-dialog-close" aria-label="关闭">关闭</button>
+    </div>
+    <div class="theme-pack-dialog-body">
+      <div class="theme-pack-dialog-row">
+        <span class="accent-label">目标安装目录</span>
+        <code class="mono theme-pack-code" id="theme-pack-dialog-dir"></code>
+      </div>
+      <div class="theme-pack-dialog-row">
+        <span class="accent-label">一键安装命令（独立仓库，不占用主项目体积）</span>
+        <pre class="mono script-preview theme-pack-cmd" id="theme-pack-dialog-cmd"></pre>
+      </div>
+      <div class="theme-pack-dialog-status hint" id="theme-pack-dialog-status"></div>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="ui-btn ui-btn-primary" id="theme-pack-dialog-copy">复制安装命令</button>
+      <button type="button" class="ui-btn" id="theme-pack-dialog-rescan">我已安装，立即检测</button>
+    </div>
+  </dialog>
   <div id="tooltip" class="tooltip" hidden></div>
   <script src="/app.js"></script>
 </body>

@@ -156,6 +156,7 @@ export const DEFAULT_MODEL_CATALOG = OFFICIAL_MODEL_PRICING;
 export const DEFAULT_CONFIG = {
   currency: 'USD',
   usdToCnyRate: 7.25,
+  uiPack: 'default',
   themeMode: 'auto',
   themeColor: '#635bff',
   quotas: {
@@ -188,6 +189,12 @@ function sanitizeHexColor(val, fallback = '#635bff') {
 function sanitizeThemeMode(val, fallback = 'auto') {
   const s = String(val || '').trim().toLowerCase();
   return s === 'auto' || s === 'light' || s === 'paper' || s === 'dark' ? s : fallback;
+}
+
+function sanitizeUiPack(val, fallback = 'default') {
+  const s = String(val || '').trim().toLowerCase();
+  if (s === 'default') return 'default';
+  return /^[a-z0-9][a-z0-9_-]{0,47}$/.test(s) ? s : fallback;
 }
 
 function sanitizeHost(val, fallback = '127.0.0.1') {
@@ -249,6 +256,9 @@ export function loadConfig(dataDir) {
     const raw = JSON.parse(readFileSync(configPath, 'utf-8'));
     if (raw.currency === 'USD' || raw.currency === 'CNY') base.currency = raw.currency;
     base.usdToCnyRate = sanitizePositiveNumber(raw.usdToCnyRate, base.usdToCnyRate) || 7.25;
+    if (raw.uiPack !== undefined) {
+      base.uiPack = sanitizeUiPack(raw.uiPack, base.uiPack);
+    }
     if (raw.themeMode !== undefined) {
       base.themeMode = sanitizeThemeMode(raw.themeMode, base.themeMode);
     }
@@ -288,6 +298,9 @@ export function saveConfig(dataDir, patch) {
     if (patch.usdToCnyRate !== undefined) {
       const rate = sanitizePositiveNumber(patch.usdToCnyRate, next.usdToCnyRate);
       if (rate > 0) next.usdToCnyRate = rate;
+    }
+    if (patch.uiPack !== undefined) {
+      next.uiPack = sanitizeUiPack(patch.uiPack, next.uiPack);
     }
     if (patch.themeMode !== undefined) {
       next.themeMode = sanitizeThemeMode(patch.themeMode, next.themeMode);

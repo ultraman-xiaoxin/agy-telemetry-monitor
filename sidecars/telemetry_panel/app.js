@@ -190,13 +190,6 @@
       root.style.setProperty('--brand', clean);
       root.dataset.customAccent = '1';
     }
-    $$('#theme-mode-group button').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const mode = btn.dataset.themeMode || 'auto';
-        applyThemeMode(mode, true);
-        void persistThemeMode(mode);
-      });
-    });
 
     $$('#accent-picker .accent-dot').forEach((btn) => {
       const match = (btn.dataset.accent || '').toLowerCase() === clean;
@@ -224,6 +217,185 @@
     if (cachedAccent) applyThemeColor(cachedAccent);
   } catch {
     // Ignore storage read errors
+  }
+
+  const prefersReducedMotion = () => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+  function runSmoothThemeTransition(mutateFn) {
+    if (prefersReducedMotion()) {
+      mutateFn();
+      return;
+    }
+    if (typeof document.startViewTransition === 'function') {
+      try {
+        document.startViewTransition(() => mutateFn());
+        return;
+      } catch {
+        // Fallback to CSS transition below
+      }
+    }
+    const docEl = document.documentElement;
+    docEl.classList.add('theme-transitioning');
+    mutateFn();
+    window.setTimeout(() => docEl.classList.remove('theme-transitioning'), 400);
+  }
+
+  function playIncomingSkinReveal() {
+    const docEl = document.documentElement;
+    let info = null;
+    try {
+      const raw = sessionStorage.getItem('agy_tm_skin_transition');
+      if (raw) info = JSON.parse(raw);
+      sessionStorage.removeItem('agy_tm_skin_transition');
+    } catch {
+      // ignore
+    }
+    if (!info || Date.now() - Number(info.ts || 0) > 5000) {
+      delete docEl.dataset.skinEntering;
+      return;
+    }
+    const shell = $('.bento-shell');
+    if (shell) shell.classList.add('skin-reveal-ready');
+
+    if (prefersReducedMotion()) {
+      delete docEl.dataset.skinEntering;
+      return;
+    }
+
+    const veil = document.createElement('div');
+    veil.className = 'skin-transition-veil visible';
+    veil.setAttribute('aria-hidden', 'true');
+    if (info.fromBg) veil.style.setProperty('--skin-veil-from', info.fromBg);
+    if (info.toBg) veil.style.setProperty('--skin-veil-to', info.toBg);
+    if (info.toAccent) veil.style.setProperty('--skin-veil-accent', info.toAccent);
+    veil.innerHTML = `<div class="skin-transition-veil-card"><span class="skin-transition-veil-dot"></span><span>已切换至 ${esc(info.targetName || '默认主题')}</span></div>`;
+    document.body.appendChild(veil);
+
+    requestAnimationFrame(() => {
+      delete docEl.dataset.skinEntering;
+      requestAnimationFrame(() => {
+        veil.classList.add('fading-out');
+        window.setTimeout(() => {
+          veil.remove();
+          if (shell) shell.classList.remove('skin-reveal-ready');
+        }, 520);
+      });
+    });
+  }
+
+  let themePacksState = { activePack: 'default', themesDir: '', packs: [] };
+  let activeDialogPack = null;
+
+  function renderThemePacks(data) {
+    if (data) themePacksState = data;
+    const listEl = $('#theme-pack-list');
+    if (!listEl) return;
+    const activeId = themePacksState.activePack || 'default';
+    const packs = Array.isArray(themePacksState.packs) ? themePacksState.packs : [];
+    if (!packs.length) return;
+
+    listEl.innerHTML = packs.map((pack) => {
+      const isActive = pack.id === activeId;
+      const badgeText = isActive ? '使用中' : (pack.installed ? '切换' : '未安装');
+      return `
+        <button type="button" class="theme-pack-btn${isActive ? ' active' : ''}" data-pack-id="${esc(pack.id)}" aria-pressed="${isActive ? 'true' : 'false'}" title="${esc(pack.description || pack.name)}">
+          <span class="theme-pack-name">${esc(pack.name)}</span>
+          <span class="theme-pack-tag">${esc(badgeText)}</span>
+        </button>
+      `;
+    }).join('');
+
+    $$('#theme-pack-list .theme-pack-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const packId = btn.dataset.packId;
+        const pack = packs.find((p) => p.id === packId);
+        if (!pack || pack.id === activeId) return;
+        if (!pack.installed) {
+          openThemeInstallDialog(pack);
+          return;
+        }
+        void switchThemePack(pack);
+      });
+    });
+  }
+
+  async function fetchThemePacks() {
+    try {
+      const resp = await sidecarFetch('/api/themes');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      renderThemePacks(data);
+    } catch {
+      // Keep default fallback
+    }
+  }
+
+  function openThemeInstallDialog(pack) {
+    activeDialogPack = pack;
+    const dialog = $('#theme-pack-dialog');
+    if (!dialog) return;
+    const targetDir = themePacksState.themesDir
+      ? `${themePacksState.themesDir}\\${pack.id}`
+      : `%USERPROFILE%\\.gemini\\antigravity\\plugin_data\\agy-telemetry-monitor\\themes\\${pack.id}`;
+    $('#theme-pack-dialog-title').textContent = `安装可选主题包：${pack.name}`;
+    $('#theme-pack-dialog-desc').textContent = pack.description || '独立主题扩展包，按需安装后即可一键切换。';
+    $('#theme-pack-dialog-dir').textContent = targetDir;
+    $('#theme-pack-dialog-cmd').textContent = pack.installHint || `请将主题包放置于 ${targetDir}`;
+    $('#theme-pack-dialog-status').textContent = pack.repoUrl ? `独立仓库：${pack.repoUrl}` : '';
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+  }
+
+  async function switchThemePack(targetPack) {
+    const docStyle = getComputedStyle(document.documentElement);
+    const fromBg = docStyle.getPropertyValue('--bg-canvas').trim() || '#f6f7f9';
+    const toBg = targetPack.transitionBg || '#1c1917';
+    const toAccent = targetPack.transitionAccent || '#c08457';
+
+    const veil = document.createElement('div');
+    veil.className = 'skin-transition-veil';
+    veil.setAttribute('aria-hidden', 'true');
+    veil.style.setProperty('--skin-veil-from', fromBg);
+    veil.style.setProperty('--skin-veil-to', toBg);
+    veil.style.setProperty('--skin-veil-accent', toAccent);
+    veil.innerHTML = `<div class="skin-transition-veil-card"><span class="skin-transition-veil-dot"></span><span>正在切换至 ${esc(targetPack.name)}…</span></div>`;
+    document.body.appendChild(veil);
+
+    if (!prefersReducedMotion()) {
+      requestAnimationFrame(() => veil.classList.add('visible'));
+    } else {
+      veil.classList.add('visible');
+    }
+
+    const waitFade = new Promise((r) => setTimeout(r, prefersReducedMotion() ? 20 : 340));
+    try {
+      const [resp] = await Promise.all([
+        sidecarFetch('/api/themes/select', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ packId: targetPack.id }),
+        }),
+        waitFade,
+      ]);
+      if (!resp.ok) {
+        veil.remove();
+        await fetchThemePacks();
+        return;
+      }
+      try {
+        sessionStorage.setItem('agy_tm_skin_transition', JSON.stringify({
+          fromBg,
+          toBg,
+          toAccent,
+          targetName: targetPack.name,
+          ts: Date.now(),
+        }));
+      } catch {
+        // ignore storage errors
+      }
+      window.location.reload();
+    } catch {
+      veil.remove();
+    }
   }
 
   const fmtInt = (n) => Number(n || 0).toLocaleString('en-US');
@@ -1441,7 +1613,7 @@
     $$('#theme-mode-group button').forEach((btn) => {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.themeMode || 'auto';
-        applyThemeMode(mode, true);
+        runSmoothThemeTransition(() => applyThemeMode(mode, true));
         void persistThemeMode(mode);
       });
     });
@@ -1449,9 +1621,41 @@
     $$('#accent-picker .accent-dot').forEach((btn) => {
       btn.addEventListener('click', () => {
         const color = btn.dataset.accent || '#635bff';
-        applyThemeColor(color);
+        runSmoothThemeTransition(() => applyThemeColor(color));
         void persistThemeColor(color);
       });
+    });
+
+    on('#theme-pack-refresh-btn', 'click', () => {
+      void fetchThemePacks();
+    });
+
+    on('#theme-pack-dialog-close', 'click', () => {
+      $('#theme-pack-dialog')?.close();
+    });
+
+    on('#theme-pack-dialog-copy', 'click', async () => {
+      const cmd = $('#theme-pack-dialog-cmd')?.textContent || '';
+      if (!cmd) return;
+      try {
+        await navigator.clipboard.writeText(cmd);
+        $('#theme-pack-dialog-status').textContent = '已复制安装命令到剪贴板，请在终端执行后点击“我已安装，立即检测”。';
+      } catch {
+        $('#theme-pack-dialog-status').textContent = '当前环境不支持剪贴板写入，请手动复制上方命令。';
+      }
+    });
+
+    on('#theme-pack-dialog-rescan', 'click', async () => {
+      await fetchThemePacks();
+      if (activeDialogPack) {
+        const updated = (themePacksState.packs || []).find((p) => p.id === activeDialogPack.id);
+        if (updated?.installed) {
+          $('#theme-pack-dialog')?.close();
+          void switchThemePack(updated);
+          return;
+        }
+      }
+      $('#theme-pack-dialog-status').textContent = '暂未检测到完整主题包文件（需包含 theme.json、index.html、styles.css、app.js）。';
     });
 
     on('#accent-color-input', 'input', (ev) => {
@@ -1465,7 +1669,9 @@
     });
   }
 
+  playIncomingSkinReveal();
   bindEvents();
+  fetchThemePacks();
   fetchTelemetry(true);
   fetchProxyStatus(true, false);
   setInterval(() => {

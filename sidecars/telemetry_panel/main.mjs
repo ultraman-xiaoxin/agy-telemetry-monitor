@@ -16,6 +16,13 @@ import { resolvePluginDataDir } from '../../core/paths.mjs';
 import { DEFAULT_MODEL_CATALOG, loadConfig, saveConfig } from '../../core/pricing.mjs';
 import { getProcessTelemetry, readProxyEnvDiagnostics } from '../../core/process-monitor.mjs';
 import {
+  getInstalledThemePack,
+  listThemePacks,
+  readThemePackAsset,
+  resolveActiveThemePack,
+  resolveThemesDir,
+} from '../../core/theme-packs.mjs';
+import {
   ALLOWED_SCRIPT_NAMES,
   applyUserProxyEnv,
   buildProxyUrl,
@@ -36,11 +43,7 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(__dirname, '..', '..');
 
-const STATIC_FILES = {
-  '/styles.css': ['styles.css', 'text/css'],
-  '/app.js': ['app.js', 'application/javascript'],
-  '/logo.svg': [join('..', '..', 'assets', 'logo.svg'), 'image/svg+xml'],
-};
+const LOGO_SVG_PATH = join(__dirname, '..', '..', 'assets', 'logo.svg');
 
 class StandaloneResponse {
   constructor(body, options = {}) {
@@ -336,7 +339,21 @@ export async function createTelemetrySidecar(options = {}) {
   }
 
   // Register routes — EVERY handler below is 100% SYNCHRONOUS for sidecar_sdk compatibility.
-  app.page('/', () => readFileSync(join(__dirname, 'index.html'), 'utf-8'));
+  const resolvePackForRequest = (data = {}) => {
+    const requested = typeof data.pack === 'string' && data.pack.trim()
+      ? data.pack.trim()
+      : loadConfig(dataDir).uiPack;
+    return resolveActiveThemePack(dataDir, requested);
+  };
+
+  app.page('/', (data = {}) => {
+    const pack = resolvePackForRequest(data);
+    const htmlPath = pack.builtin ? join(__dirname, 'index.html') : pack.entryHtml;
+    return new ResponseImpl(readFileSync(htmlPath, 'utf-8'), {
+      contentType: 'text/html; charset=utf-8',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  });
 
   if (isStandalone) {
     app.api('/preload.js', () => new ResponseImpl('/* standalone preload stub */\n', {
@@ -344,10 +361,79 @@ export async function createTelemetrySidecar(options = {}) {
     }), 'GET');
   }
 
-  for (const [route, [relPath, contentType]] of Object.entries(STATIC_FILES)) {
-    const absPath = join(__dirname, relPath);
-    app.api(route, () => new ResponseImpl(readFileSync(absPath, 'utf-8'), { contentType }), 'GET');
-  }
+  app.api('/styles.css', (data = {}) => {
+    const pack = resolvePackForRequest(data);
+    const cssPath = pack.builtin ? join(__dirname, 'styles.css') : pack.entryCss;
+    return new ResponseImpl(readFileSync(cssPath, 'utf-8'), {
+      contentType: 'text/css; charset=utf-8',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }, 'GET');
+
+  app.api('/app.js', (data = {}) => {
+    const pack = resolvePackForRequest(data);
+    const jsPath = pack.builtin ? join(__dirname, 'app.js') : pack.entryJs;
+    return new ResponseImpl(readFileSync(jsPath, 'utf-8'), {
+      contentType: 'application/javascript; charset=utf-8',
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }, 'GET');
+
+  app.api('/logo.svg', () => new ResponseImpl(
+    readFileSync(LOGO_SVG_PATH, 'utf-8'),
+    { contentType: 'image/svg+xml' }
+  ), 'GET');
+
+  app.api('/api/themes', () => {
+    const cfg = loadConfig(dataDir);
+    const active = resolveActiveThemePack(dataDir, cfg.uiPack);
+    return {
+      activePack: active.id,
+      requestedPack: cfg.uiPack,
+      themesDir: resolveThemesDir(dataDir),
+      packs: listThemePacks(dataDir),
+    };
+  }, 'GET');
+
+  app.api('/api/themes/select', (data = {}) => {
+    const packId = String(data.packId || '').trim().toLowerCase();
+    if (packId !== 'default' && !getInstalledThemePack(dataDir, packId)) {
+      return new ResponseImpl(JSON.stringify({ ok: false, error: 'Theme pack is not installed' }), {
+        status: 404,
+        contentType: 'application/json; charset=utf-8',
+      });
+    }
+    const updated = saveConfig(dataDir, { uiPack: packId });
+    return {
+      ok: true,
+      activePack: updated.uiPack,
+      config: updated,
+    };
+  }, 'POST');
+
+  app.api('/api/theme/asset', (data = {}) => {
+    const asset = readThemePackAsset(dataDir, data.pack, data.file);
+    if (!asset.ok) {
+      return new ResponseImpl(asset.error, {
+        status: asset.status,
+        contentType: 'text/plain; charset=utf-8',
+      });
+    }
+    if (data.encoding === 'base64') {
+      return {
+        ok: true,
+        type: asset.contentType,
+        encoding: 'base64',
+        size: asset.size,
+        data: asset.buffer.toString('base64'),
+      };
+    }
+    return new ResponseImpl(asset.buffer, {
+      status: 200,
+      contentType: asset.contentType,
+      headers: { 'Cache-Control': 'public, max-age=3600' },
+    });
+  }, 'GET');
 
   app.api('/api/telemetry', (data = {}) => {
     refreshProcessesBg();

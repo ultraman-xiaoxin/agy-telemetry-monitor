@@ -62,12 +62,14 @@ test('loadConfig and saveConfig ignore legacy custom pricing overrides and enfor
 
     const initial = loadConfig(dir);
     assert.equal(initial.currency, 'USD');
+    assert.equal(initial.uiPack, 'default');
     assert.equal(initial.themeMode, 'auto');
     assert.equal('modelPricingOverrides' in initial, false);
     assert.equal(matchModelSpec('gemini-4-neon-high', initial).inputPer1M, 3.0);
 
     const saved = saveConfig(dir, {
       currency: 'CNY',
+      uiPack: 'five-realms',
       themeMode: 'paper',
       themeColor: '#10B981',
       modelPricingOverrides: {
@@ -76,12 +78,14 @@ test('loadConfig and saveConfig ignore legacy custom pricing overrides and enfor
       proxyAssistant: { enabled: true, port: 7897 },
     });
     assert.equal(saved.currency, 'CNY');
+    assert.equal(saved.uiPack, 'five-realms');
     assert.equal(saved.themeMode, 'paper');
     assert.equal(saved.themeColor, '#10b981');
     assert.equal('modelPricingOverrides' in saved, false);
     assert.equal(saved.proxyAssistant.port, 7897);
 
-    const invalidSaved = saveConfig(dir, { themeMode: 'neon-hack', themeColor: 'javascript:alert(1)' });
+    const invalidSaved = saveConfig(dir, { uiPack: '../evil', themeMode: 'neon-hack', themeColor: 'javascript:alert(1)' });
+    assert.equal(invalidSaved.uiPack, 'five-realms');
     assert.equal(invalidSaved.themeMode, 'paper');
     assert.equal(invalidSaved.themeColor, '#10b981');
 
