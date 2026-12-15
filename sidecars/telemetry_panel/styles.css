@@ -59,9 +59,9 @@
   --heat-peak: #4f46e5;
   --heat-hover-ring: #635bff;
 
-  /* Typography */
-  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-  --font-mono: "JetBrains Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Typography (De-AI UI modern sans + tabular numerals) */
+  --font-sans: "Plus Jakarta Sans", "Inter", "Geist", "MiSans", "PingFang SC", "HarmonyOS Sans SC", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", "Geist Mono", "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
   /* Motion */
   --bento-ease: cubic-bezier(0.22, 1, 0.36, 1);
@@ -101,35 +101,36 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="paper"]) {
     color-scheme: dark;
-    --bg-canvas: #0f1117;
-    --bg-card: #161922;
-    --bg-inset: #1e2330;
-    --bg-hover: #222736;
-    --border-card: #252b38;
-    --border-dashed: #2b3242;
+    /* Pure Neutral Charcoal Ladder (no blue-purple tint) */
+    --bg-canvas: #0b0b0c;
+    --bg-card: #141416;
+    --bg-inset: #1d1d20;
+    --bg-hover: #232327;
+    --border-card: rgba(255, 255, 255, 0.07);
+    --border-dashed: rgba(255, 255, 255, 0.09);
 
-    --ink-primary: #f3f4f6;
-    --ink-secondary: #9ca3af;
-    --ink-muted: #6b7280;
+    --ink-primary: #fafafa;
+    --ink-secondary: #a1a1aa;
+    --ink-muted: #71717a;
 
     --brand: #7b74ff;
-    --brand-soft: #262447;
-    --brand-light: #4a4599;
-    --brand-mid: #8e88ff;
+    --brand-soft: color-mix(in oklab, #7b74ff 15%, #141416);
+    --brand-light: color-mix(in oklab, #7b74ff 38%, #141416);
+    --brand-mid: color-mix(in oklab, #7b74ff 68%, #141416);
 
-    --pill-good-bg: rgba(16, 185, 129, 0.14);
+    --pill-good-bg: rgba(16, 185, 129, 0.12);
     --pill-good-fg: #34d399;
-    --pill-bad-bg: rgba(239, 68, 68, 0.14);
+    --pill-bad-bg: rgba(239, 68, 68, 0.12);
     --pill-bad-fg: #f87171;
-    --pill-warn-bg: rgba(245, 158, 11, 0.14);
+    --pill-warn-bg: rgba(245, 158, 11, 0.12);
     --pill-warn-fg: #fbbf24;
-    --pill-brand-bg: rgba(123, 116, 255, 0.16);
+    --pill-brand-bg: color-mix(in oklab, var(--brand) 15%, #141416);
     --pill-brand-fg: #a5a0ff;
 
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
 
-    /* Indigo-Violet Heatmap Spectrum (Dark) */
-    --heat-0: #1e222e;
+    /* Heatmap Spectrum (Dark Neutral Base) */
+    --heat-0: #1b1b1e;
     --heat-1: #2b2754;
     --heat-2: #433b8f;
     --heat-3: #635bff;
@@ -137,40 +138,40 @@
     --heat-peak: #c7c4ff;
     --heat-hover-ring: #a5a0ff;
 
-    --scroll-thumb: rgba(156, 163, 175, 0.26);
+    --scroll-thumb: rgba(161, 161, 170, 0.24);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #0f1117;
-  --bg-card: #161922;
-  --bg-inset: #1e2330;
-  --bg-hover: #222736;
-  --border-card: #252b38;
-  --border-dashed: #2b3242;
+  --bg-canvas: #0b0b0c;
+  --bg-card: #141416;
+  --bg-inset: #1d1d20;
+  --bg-hover: #232327;
+  --border-card: rgba(255, 255, 255, 0.07);
+  --border-dashed: rgba(255, 255, 255, 0.09);
 
-  --ink-primary: #f3f4f6;
-  --ink-secondary: #9ca3af;
-  --ink-muted: #6b7280;
+  --ink-primary: #fafafa;
+  --ink-secondary: #a1a1aa;
+  --ink-muted: #71717a;
 
   --brand: #7b74ff;
-  --brand-soft: #262447;
-  --brand-light: #4a4599;
-  --brand-mid: #8e88ff;
+  --brand-soft: color-mix(in oklab, #7b74ff 15%, #141416);
+  --brand-light: color-mix(in oklab, #7b74ff 38%, #141416);
+  --brand-mid: color-mix(in oklab, #7b74ff 68%, #141416);
 
-  --pill-good-bg: rgba(16, 185, 129, 0.14);
+  --pill-good-bg: rgba(16, 185, 129, 0.12);
   --pill-good-fg: #34d399;
-  --pill-bad-bg: rgba(239, 68, 68, 0.14);
+  --pill-bad-bg: rgba(239, 68, 68, 0.12);
   --pill-bad-fg: #f87171;
-  --pill-warn-bg: rgba(245, 158, 11, 0.14);
+  --pill-warn-bg: rgba(245, 158, 11, 0.12);
   --pill-warn-fg: #fbbf24;
-  --pill-brand-bg: rgba(123, 116, 255, 0.16);
+  --pill-brand-bg: color-mix(in oklab, var(--brand) 15%, #141416);
   --pill-brand-fg: #a5a0ff;
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.24);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
 
-  --heat-0: #1e222e;
+  --heat-0: #1b1b1e;
   --heat-1: #2b2754;
   --heat-2: #433b8f;
   --heat-3: #635bff;
@@ -178,7 +179,7 @@
   --heat-peak: #c7c4ff;
   --heat-hover-ring: #a5a0ff;
 
-  --scroll-thumb: rgba(156, 163, 175, 0.26);
+  --scroll-thumb: rgba(161, 161, 170, 0.24);
 }
 
 /* Custom Theme Accent Derivation (Light & Dark via oklab) */
@@ -382,9 +383,24 @@ html[data-skin-entering="1"] .bento-shell {
   box-shadow: 0 0 12px var(--skin-veil-accent, #635bff);
 }
 
+.mono,
+.kpi-value,
+.insight-box .val,
+.engage-right,
+.compact-right,
+.meter-val,
+td[data-numeric="true"] {
+  font-variant-numeric: tabular-nums lining-nums;
+  font-feature-settings: "tnum" 1, "lnum" 1;
+}
+
 .mono {
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
+}
+
+th[data-numeric="true"],
+td[data-numeric="true"] {
+  text-align: end;
 }
 
 svg {
@@ -870,8 +886,8 @@ svg {
     min-block-size: 100dvb;
     border-block-end: none;
     border-inline-end: 1px solid var(--border-card);
-    padding: 14px 10px;
-    gap: 12px;
+    padding: 16px 12px;
+    gap: 16px;
   }
 
   .sidebar-brand {
@@ -917,8 +933,8 @@ svg {
   flex-wrap: wrap;
   align-items: safe center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 9px 16px;
+  gap: 12px;
+  padding: 12px 24px;
   background: color-mix(in oklab, var(--bg-canvas) 92%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -1007,19 +1023,19 @@ svg {
 }
 
 .bento-canvas {
-  padding: 14px 16px 24px;
+  padding: 20px 24px 24px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
   min-inline-size: 0;
 }
 
 @container shell (inline-size < 460px) {
   .bento-topbar {
-    padding: 8px 12px;
+    padding: 10px 16px;
   }
   .bento-canvas {
-    padding: 10px 12px 20px;
+    padding: 16px 16px 24px;
   }
 }
 
@@ -1228,7 +1244,7 @@ svg {
 .tab-panel.active {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
 }
 
 @media (prefers-reduced-motion: no-preference) {
@@ -1263,7 +1279,7 @@ svg {
 .bento-sheet {
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: 12px;
+  border-radius: 14px;
   box-shadow: var(--shadow-card);
   overflow: clip;
   display: flex;
@@ -1292,7 +1308,7 @@ svg {
 
 .kpi-cell {
   background: var(--bg-card);
-  padding: 13px 16px 11px;
+  padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -1320,20 +1336,33 @@ svg {
 }
 
 .kpi-icon {
-  inline-size: 22px;
-  block-size: 22px;
-  border-radius: 6px;
-  color: #ffffff;
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 8px;
+  background: var(--bg-inset);
+  color: var(--ink-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex: none;
 }
 
-.kpi-icon.amber { background: var(--sem-amber); }
-.kpi-icon.blue { background: var(--sem-blue); }
-.kpi-icon.indigo { background: var(--sem-indigo); }
-.kpi-icon.emerald { background: var(--sem-emerald); }
+.kpi-icon.amber {
+  background: color-mix(in oklab, var(--sem-amber) 12%, var(--bg-card));
+  color: color-mix(in oklab, var(--sem-amber) 82%, var(--ink-primary));
+}
+.kpi-icon.blue {
+  background: color-mix(in oklab, var(--sem-blue) 12%, var(--bg-card));
+  color: color-mix(in oklab, var(--sem-blue) 82%, var(--ink-primary));
+}
+.kpi-icon.indigo {
+  background: var(--brand-soft);
+  color: var(--brand);
+}
+.kpi-icon.emerald {
+  background: color-mix(in oklab, var(--sem-emerald) 12%, var(--bg-card));
+  color: color-mix(in oklab, var(--sem-emerald) 80%, var(--ink-primary));
+}
 
 .kpi-label {
   font-size: 0.75rem;
@@ -1443,17 +1472,17 @@ svg {
 
 .sheet-cell {
   background: var(--bg-card);
-  padding: 15px 18px;
+  padding: 16px 20px;
   min-inline-size: 0;
   display: flex;
   flex-direction: column;
 }
 
-/* ---------- Standalone Bento Cards (10px spacing, No Card Nesting) ---------- */
+/* ---------- Standalone Bento Cards (16px 8px-grid spacing, No Card Nesting) ---------- */
 .bento-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 16px;
 }
 
 @container stage (inline-size >= 760px) {
@@ -1465,8 +1494,8 @@ svg {
 .bento-card {
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: 12px;
-  padding: 15px 18px;
+  border-radius: 14px;
+  padding: 16px 20px;
   box-shadow: var(--shadow-card);
   min-inline-size: 0;
 }
@@ -1631,17 +1660,17 @@ svg {
 }
 
 .engage-dot {
-  inline-size: 8px;
-  block-size: 8px;
-  border-radius: 3px;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 999px;
   flex: none;
 }
 
-.engage-dot.amber { background: var(--sem-amber); }
-.engage-dot.blue { background: var(--sem-blue); }
-.engage-dot.indigo { background: var(--sem-indigo); }
-.engage-dot.emerald { background: var(--sem-emerald); }
-.engage-dot.rose { background: var(--sem-rose); }
+.engage-dot.amber { background: var(--brand); }
+.engage-dot.blue { background: var(--brand-mid); }
+.engage-dot.indigo { background: var(--brand-light); }
+.engage-dot.emerald { background: var(--ink-secondary); }
+.engage-dot.rose { background: var(--ink-muted); }
 
 .engage-name {
   font-size: 0.78125rem;
@@ -1774,7 +1803,19 @@ svg {
   transition: opacity 0.15s ease;
 }
 
+.chart-bar .chart-crosshair,
+.chart-bar .chart-focus-dot {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
 .chart-bar:hover rect {
+  opacity: 1;
+}
+
+.chart-bar:hover .chart-crosshair,
+.chart-bar:hover .chart-focus-dot {
   opacity: 1;
 }
 
@@ -1829,14 +1870,14 @@ svg {
 .insights-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
+  gap: 16px;
 }
 
 .insight-box {
   background: var(--bg-card);
   border: 1px solid var(--border-card);
-  border-radius: 12px;
-  padding: 12px 14px;
+  border-radius: 14px;
+  padding: 16px 20px;
   box-shadow: var(--shadow-card);
 }
 
@@ -1867,6 +1908,15 @@ svg {
   background: var(--heat-0);
   cursor: pointer;
   transition: transform 0.14s var(--bento-ease), outline-color 0.14s ease;
+}
+
+.heat-cell[data-level="0"] {
+  background-color: var(--heat-0);
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent 0 4px,
+    color-mix(in oklab, var(--ink-muted) 9%, transparent) 4px 5px
+  );
 }
 
 .heat-cell[data-level="1"] { background: var(--heat-1); }
@@ -2054,9 +2104,9 @@ tr.clickable {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 15px 18px;
-  border-radius: 12px;
+  gap: 16px;
+  padding: 16px 20px;
+  border-radius: 14px;
   background: var(--bg-card);
   border: 1px solid var(--border-card);
   box-shadow: var(--shadow-card);

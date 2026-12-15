@@ -39,7 +39,7 @@
       </div>
 
       <nav class="bento-nav" id="tab-nav" aria-label="功能导航">
-        <div class="nav-group-label">MAIN MENU · 核心监测</div>
+        <div class="nav-group-label">核心监测</div>
         <button type="button" data-tab="overview" class="nav-item active" aria-current="page">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect width="7" height="7" x="3" y="3" rx="1" />
@@ -83,7 +83,7 @@
           <span class="nav-label">模型参考费用</span>
         </button>
 
-        <div class="nav-group-label">NETWORK · 网络与代理</div>
+        <div class="nav-group-label">网络与代理</div>
         <button type="button" data-tab="proxy" class="nav-item">
           <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" />
@@ -186,7 +186,7 @@
         <div class="bento-pagehead">
           <div class="pagehead-title">
             <h1 id="page-heading" tabindex="-1">总览</h1>
-            <p id="page-subtitle" class="page-sub">跨会话 Token 消耗、调用频次、官方参考费用与最近活动一览</p>
+            <p id="page-subtitle" class="page-sub">当前周期 Token 消耗、调用速率与参考费用</p>
           </div>
           <div class="pagehead-actions">
             <div class="segmented" id="scope-group" role="group" aria-label="统计范围">
@@ -228,11 +228,6 @@
                       </svg>
                     </span>
                     <span class="kpi-label">Token 消耗总量</span>
-                    <span class="kpi-more" aria-hidden="true">
-                      <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />
-                      </svg>
-                    </span>
                   </div>
                   <div class="kpi-mid">
                     <div class="kpi-value" id="kpi-tokens"><span class="skeleton-line"></span></div>
@@ -250,11 +245,6 @@
                       </svg>
                     </span>
                     <span class="kpi-label">近期调用频次</span>
-                    <span class="kpi-more" aria-hidden="true">
-                      <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />
-                      </svg>
-                    </span>
                   </div>
                   <div class="kpi-mid">
                     <div class="kpi-value" id="kpi-quota"><span class="skeleton-line"></span></div>
@@ -274,11 +264,6 @@
                       </svg>
                     </span>
                     <span class="kpi-label">参考估算费用</span>
-                    <span class="kpi-more" aria-hidden="true">
-                      <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <circle cx="12" cy="12" r="1" /><circle cx="19" cy="12" r="1" /><circle cx="5" cy="12" r="1" />
-                      </svg>
-                    </span>
                   </div>
                   <div class="kpi-mid">
                     <div class="kpi-value" id="kpi-cost"><span class="skeleton-line"></span></div>
@@ -300,11 +285,6 @@
                       </svg>
                     </span>
                     <span class="kpi-label">实时调用与进程</span>
-                    <span class="kpi-more" aria-hidden="true">
-                      <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M7 7h10v10" /><path d="M7 17 17 7" />
-                      </svg>
-                    </span>
                   </div>
                   <div class="kpi-mid">
                     <div class="kpi-value" id="kpi-monitor"><span class="skeleton-line"></span></div>
@@ -357,7 +337,7 @@
                 <div class="sheet-cell">
                   <div class="card-head">
                     <div>
-                      <h3>最近 AI 调用</h3>
+                      <h3>最近模型调用</h3>
                       <span class="hint">只读本地轨迹 · 含步骤与工具明细</span>
                     </div>
                   </div>
@@ -381,7 +361,7 @@
               <div class="card-head">
                 <div>
                   <h3>每日 Token 与请求趋势</h3>
-                  <span class="hint">堆叠柱：输入 Token / 输出 Token · 折线：请求次数</span>
+                  <span class="hint">输入 Token 与输出 Token（45° 斜线）· 每日请求平滑曲线</span>
                 </div>
               </div>
               <div id="overview-trend-chart" class="chart-box">
@@ -395,7 +375,7 @@
             <div class="bento-card">
               <div class="card-head">
                 <div>
-                  <h3>实时 AI 调用流</h3>
+                  <h3>实时模型调用流</h3>
                   <span class="hint">按时间倒序展示本地模型调用轨迹与工具使用</span>
                 </div>
                 <div class="filter-bar">
@@ -406,7 +386,7 @@
                 </div>
               </div>
               <div id="inflight-banner" class="inflight-wrap"></div>
-              <div id="call-stream-table" class="table-wrap" tabindex="0" role="region" aria-label="实时 AI 调用流"></div>
+              <div id="call-stream-table" class="table-wrap" tabindex="0" role="region" aria-label="实时模型调用流"></div>
             </div>
 
             <div class="bento-grid">

@@ -23,11 +23,11 @@
   const TAB_META = {
     overview: {
       title: '总览',
-      sub: '跨会话 Token 消耗、调用频次、官方参考费用与最近活动一览',
+      sub: '当前周期 Token 消耗、调用速率与参考费用',
     },
     monitor: {
       title: '调用与进程',
-      sub: '实时 AI 模型调用流、进行中 Hook 状态与本地允许列表进程资源监视',
+      sub: '实时模型调用流、进行中 Hook 状态与本地允许列表进程资源监视',
     },
     heatmap: {
       title: '活动热力图',
@@ -503,7 +503,42 @@
     }
   }
 
-  // ---------- Charts & Bento Renderers ----------
+  // ---------- Charts & Bento Renderers (De-AI UI Craft) ----------
+  function buildSmoothSplinePaths(points, baselineY) {
+    if (!points.length) return { linePath: '', areaPath: '' };
+    if (points.length === 1) {
+      const p = points[0];
+      return {
+        linePath: `M ${p.cx.toFixed(1)} ${p.cy.toFixed(1)}`,
+        areaPath: `M ${p.cx.toFixed(1)} ${baselineY.toFixed(1)} L ${p.cx.toFixed(1)} ${p.cy.toFixed(1)} L ${p.cx.toFixed(1)} ${baselineY.toFixed(1)} Z`,
+      };
+    }
+
+    let linePath = `M ${points[0].cx.toFixed(1)} ${points[0].cy.toFixed(1)}`;
+    for (let i = 0; i < points.length - 1; i += 1) {
+      const p0 = points[Math.max(0, i - 1)];
+      const p1 = points[i];
+      const p2 = points[i + 1];
+      const p3 = points[Math.min(points.length - 1, i + 2)];
+      const cp1x = p1.cx + (p2.cx - p0.cx) / 6;
+      const cp1y = Math.min(baselineY, Math.max(0, p1.cy + (p2.cy - p0.cy) / 6));
+      const cp2x = p2.cx - (p3.cx - p1.cx) / 6;
+      const cp2y = Math.min(baselineY, Math.max(0, p2.cy - (p3.cy - p1.cy) / 6));
+      linePath += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.cx.toFixed(1)} ${p2.cy.toFixed(1)}`;
+    }
+    const last = points[points.length - 1];
+    const areaPath = `${linePath} L ${last.cx.toFixed(1)} ${baselineY.toFixed(1)} L ${points[0].cx.toFixed(1)} ${baselineY.toFixed(1)} Z`;
+    return { linePath, areaPath };
+  }
+
+  function formatHeatPeak(metric, val, snap) {
+    const num = Number(val || 0);
+    if (num <= 0) return '暂无活动';
+    if (metric === 'tokens') return `峰值 ${fmtCompact(num)} Token`;
+    if (metric === 'costUsd') return `峰值 ${fmtMoney(num, snap)}`;
+    return `峰值 ${fmtInt(Math.round(num))} 次`;
+  }
+
   function renderDailyTrendChart(container, dailyTrend, snap) {
     if (!dailyTrend || dailyTrend.length === 0) {
       container.innerHTML = '<div class="empty-state">暂无每日趋势数据</div>';
@@ -518,57 +553,67 @@
     const padB = 30;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
+    const baseLineY = padT + plotH;
 
     const maxTok = Math.max(1000, ...dailyTrend.map((d) => d.totalTokens));
     const maxReq = Math.max(1, ...dailyTrend.map((d) => d.requests));
     const slot = plotW / dailyTrend.length;
-    const barW = Math.max(5, Math.min(18, slot * 0.6));
+    const barW = Math.max(6, Math.min(18, slot * 0.58));
 
-    const bars = [];
-    const linePts = [];
+    const linePts = dailyTrend.map((d, idx) => {
+      const x = padL + idx * slot + (slot - barW) / 2;
+      const cx = x + barW / 2;
+      const cy = padT + plotH * (1 - d.requests / maxReq);
+      return { cx, cy, req: d.requests };
+    });
 
-    dailyTrend.forEach((d, idx) => {
+    const { linePath, areaPath } = buildSmoothSplinePaths(linePts, baseLineY);
+
+    const bars = dailyTrend.map((d, idx) => {
       const x = padL + idx * slot + (slot - barW) / 2;
       const hIn = (d.inputTokens / maxTok) * plotH;
       const hOut = (d.outputTokens / maxTok) * plotH;
-      const yIn = padT + plotH - hIn;
+      const yIn = baseLineY - hIn;
       const yOut = yIn - hOut;
-
-      const cx = x + barW / 2;
-      const cy = padT + plotH * (1 - d.requests / maxReq);
-      linePts.push({ cx, cy, req: d.requests });
+      const { cx, cy } = linePts[idx];
 
       const tip = `${d.date}<br>请求: ${fmtInt(d.requests)} 次<br>输入 Token: ${fmtInt(d.inputTokens)}<br>输出 Token: ${fmtInt(d.outputTokens)}<br>参考费用: ${fmtMoney(d.costUsd, snap)}`;
-      bars.push(
+      return (
         `<g class="chart-bar" data-tip="${esc(tip)}">` +
-        `<rect x="${x.toFixed(1)}" y="${yIn.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, hIn).toFixed(1)}" rx="2.5" fill="var(--brand)" opacity="0.9"/>` +
-        `<rect x="${x.toFixed(1)}" y="${yOut.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, hOut).toFixed(1)}" rx="2.5" fill="var(--brand-light)" opacity="0.88"/>` +
-        `<rect x="${x.toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${plotH}" fill="transparent"/>` +
+        `<line class="chart-crosshair" x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${baseLineY}" stroke="var(--ink-muted)" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="2 2"/>` +
+        `<rect x="${x.toFixed(1)}" y="${yIn.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, hIn).toFixed(1)}" rx="3.5" fill="var(--brand)" opacity="0.88"/>` +
+        `<rect x="${x.toFixed(1)}" y="${yOut.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, hOut).toFixed(1)}" rx="3.5" fill="var(--brand-light)" opacity="0.92"/>` +
+        `<rect x="${x.toFixed(1)}" y="${yOut.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, hOut).toFixed(1)}" rx="3.5" fill="url(#trendDiagHatch)"/>` +
+        `<circle class="chart-focus-dot" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="3.5" fill="var(--bg-card)" stroke="var(--sem-emerald)" stroke-width="2"/>` +
+        `<rect x="${(padL + idx * slot).toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${plotH}" fill="transparent"/>` +
         `</g>`
       );
-    });
-
-    const polyPoints = linePts.map((p) => `${p.cx.toFixed(1)},${p.cy.toFixed(1)}`).join(' ');
-    const dots = linePts
-      .filter((p) => p.req > 0)
-      .map((p) => `<circle cx="${p.cx.toFixed(1)}" cy="${p.cy.toFixed(1)}" r="2.6" fill="var(--bg-card)" stroke="var(--sem-emerald)" stroke-width="1.7"/>`)
-      .join('');
+    }).join('');
 
     container.innerHTML = `
       <svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}">
-        <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="var(--border-card)" />
+        <defs>
+          <pattern id="trendDiagHatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <line x1="0" y1="0" x2="0" y2="6" stroke="var(--bg-card)" stroke-width="1.5" stroke-opacity="0.48" />
+          </pattern>
+          <linearGradient id="trendLineFill" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="var(--sem-emerald)" stop-opacity="0.16" />
+            <stop offset="100%" stop-color="var(--sem-emerald)" stop-opacity="0" />
+          </linearGradient>
+        </defs>
+        <line x1="${padL}" y1="${baseLineY}" x2="${w - padR}" y2="${baseLineY}" stroke="var(--border-card)" />
         <line x1="${padL}" y1="${padT + plotH * 0.5}" x2="${w - padR}" y2="${padT + plotH * 0.5}" stroke="var(--border-dashed)" stroke-dasharray="3 3" />
         <text x="4" y="${padT + 10}" fill="var(--ink-muted)" font-size="10">${fmtCompact(maxTok)}</text>
-        <text x="4" y="${padT + plotH}" fill="var(--ink-muted)" font-size="10">0</text>
-        <text x="${w - padR + 5}" y="${padT + 10}" fill="var(--sem-emerald)" font-size="10">${maxReq}次</text>
-        <text x="${w - padR + 5}" y="${padT + plotH}" fill="var(--sem-emerald)" font-size="10">0</text>
-        ${bars.join('')}
-        <polyline fill="none" stroke="var(--sem-emerald)" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" points="${polyPoints}" />
-        ${dots}
+        <text x="4" y="${baseLineY}" fill="var(--ink-muted)" font-size="10">0</text>
+        <text x="${w - padR + 5}" y="${padT + 10}" fill="var(--ink-secondary)" font-size="10">${maxReq}次</text>
+        <text x="${w - padR + 5}" y="${baseLineY}" fill="var(--ink-muted)" font-size="10">0</text>
+        <path d="${areaPath}" fill="url(#trendLineFill)" />
+        <path d="${linePath}" fill="none" stroke="var(--sem-emerald)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+        ${bars}
         <g transform="translate(${padL},${h - 8})" font-size="10" fill="var(--ink-secondary)">
-          <rect width="8" height="8" rx="2" y="-8" fill="var(--brand)"/><text x="12" y="0">输入 Token</text>
-          <rect width="8" height="8" rx="2" x="82" y="-8" fill="var(--brand-light)"/><text x="94" y="0">输出 Token</text>
-          <line x1="164" y1="-4" x2="178" y2="-4" stroke="var(--sem-emerald)" stroke-width="1.85"/><text x="182" y="0">每日请求次数</text>
+          <circle cx="4" cy="-4" r="3.5" fill="var(--brand)"/><text x="12" y="0">输入 Token</text>
+          <circle cx="84" cy="-4" r="3.5" fill="var(--brand-light)"/><text x="92" y="0">输出 Token（斜纹）</text>
+          <circle cx="196" cy="-4" r="3.5" fill="var(--sem-emerald)"/><text x="204" y="0">每日请求</text>
         </g>
       </svg>
     `;
@@ -588,33 +633,42 @@
     const h = 212;
     const padL = 56;
     const padR = 16;
-    const padT = 16;
+    const padT = 18;
     const padB = 26;
     const plotW = w - padL - padR;
     const plotH = h - padT - padB;
+    const baseLineY = padT + plotH;
     const maxCost = Math.max(0.01, ...dailyTrend.map((d) => d.costUsd));
+    const activeDays = dailyTrend.filter((d) => Number(d.costUsd || 0) > 0);
+    const avgCost = activeDays.length
+      ? activeDays.reduce((sum, d) => sum + Number(d.costUsd || 0), 0) / activeDays.length
+      : 0;
+    const avgY = padT + plotH * (1 - Math.min(1, avgCost / maxCost));
     const slot = plotW / dailyTrend.length;
-    const barW = Math.max(5, Math.min(22, slot * 0.64));
+    const barW = Math.max(6, Math.min(20, slot * 0.58));
 
     const bars = dailyTrend.map((d, idx) => {
       const x = padL + idx * slot + (slot - barW) / 2;
+      const cx = x + barW / 2;
       const bh = (d.costUsd / maxCost) * plotH;
-      const y = padT + plotH - bh;
+      const y = baseLineY - bh;
       const tip = `${d.date}<br>参考费用: ${fmtMoney(d.costUsd, snap)}<br>请求: ${fmtInt(d.requests)} 次<br>Token: ${fmtInt(d.totalTokens)}`;
       return (
         `<g class="chart-bar" data-tip="${esc(tip)}">` +
-        `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(1.5, bh).toFixed(1)}" rx="2.5" fill="var(--brand)" opacity="0.88"/>` +
-        `<rect x="${x.toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${plotH}" fill="transparent"/>` +
+        `<line class="chart-crosshair" x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${baseLineY}" stroke="var(--ink-muted)" stroke-opacity="0.3" stroke-width="1" stroke-dasharray="2 2"/>` +
+        `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(2, bh).toFixed(1)}" rx="4" fill="var(--brand)" opacity="0.88"/>` +
+        `<rect x="${(padL + idx * slot).toFixed(1)}" y="${padT}" width="${slot.toFixed(1)}" height="${plotH}" fill="transparent"/>` +
         `</g>`
       );
     }).join('');
 
     container.innerHTML = `
       <svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}">
-        <line x1="${padL}" y1="${padT + plotH}" x2="${w - padR}" y2="${padT + plotH}" stroke="var(--border-card)" />
-        <line x1="${padL}" y1="${padT + plotH * 0.5}" x2="${w - padR}" y2="${padT + plotH * 0.5}" stroke="var(--border-dashed)" stroke-dasharray="3 3" />
+        <line x1="${padL}" y1="${baseLineY}" x2="${w - padR}" y2="${baseLineY}" stroke="var(--border-card)" />
+        <line x1="${padL}" y1="${avgY.toFixed(1)}" x2="${w - padR}" y2="${avgY.toFixed(1)}" stroke="var(--border-dashed)" stroke-dasharray="3 3" />
         <text x="4" y="${padT + 10}" fill="var(--ink-muted)" font-size="10">${fmtMoney(maxCost, snap)}</text>
-        <text x="4" y="${padT + plotH}" fill="var(--ink-muted)" font-size="10">0</text>
+        <text x="4" y="${baseLineY}" fill="var(--ink-muted)" font-size="10">0</text>
+        <text x="${w - padR}" y="${padT + 10}" text-anchor="end" fill="var(--ink-secondary)" font-size="10">活跃日均 ${fmtMoney(avgCost, snap)}</text>
         ${bars}
       </svg>
     `;
@@ -712,10 +766,11 @@
       return row;
     });
 
-    let maxVal = 0.00001;
+    let rawMaxVal = 0;
     for (const row of buckets) {
-      for (const cell of row) maxVal = Math.max(maxVal, Number(cell[metric] || 0));
+      for (const cell of row) rawMaxVal = Math.max(rawMaxVal, Number(cell[metric] || 0));
     }
+    const maxVal = Math.max(0.00001, rawMaxVal);
 
     let html = '<div class="overview-matrix-grid">';
     for (const row of buckets) {
@@ -736,13 +791,13 @@
     html += '</div>';
     html += `
       <div class="heat-legend">
-        <span>少</span>
+        <span class="mono">0</span>
         <div class="heat-cell" data-level="0"></div>
         <div class="heat-cell" data-level="1"></div>
         <div class="heat-cell" data-level="2"></div>
         <div class="heat-cell" data-level="3"></div>
         <div class="heat-cell" data-level="4"></div>
-        <span>多 (7×2h 紫色渐变活跃强度)</span>
+        <span class="mono">${esc(formatHeatPeak(metric, rawMaxVal, snap))}</span>
       </div>
     `;
     wrap.innerHTML = html;
@@ -791,10 +846,10 @@
         <thead>
           <tr>
             <th>模型</th>
-            <th>请求</th>
-            <th>总 Token</th>
+            <th data-numeric="true">请求</th>
+            <th data-numeric="true">总 Token</th>
             <th>官方 API 单价 ($/1M)</th>
-            <th>参考费用</th>
+            <th data-numeric="true">参考费用</th>
           </tr>
         </thead>
         <tbody>
@@ -805,10 +860,10 @@
                 <div class="hint mono">${esc(m.model)}</div>
                 ${m.unitPricing?.source ? `<div class="hint">${esc(m.unitPricing.source)}</div>` : ''}
               </td>
-              <td>${fmtInt(m.requests)}</td>
-              <td>${fmtCompact(m.totalTokens)}</td>
+              <td data-numeric="true">${fmtInt(m.requests)}</td>
+              <td data-numeric="true">${fmtCompact(m.totalTokens)}</td>
               <td class="mono hint">入 $${Number(m.unitPricing?.inputPer1M ?? 0)} · 缓 $${Number(m.unitPricing?.cacheReadPer1M ?? 0)} · 出 $${Number(m.unitPricing?.outputPer1M ?? 0)}</td>
-              <td>${fmtMoney(m.costUsd, snap)}</td>
+              <td data-numeric="true">${fmtMoney(m.costUsd, snap)}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -849,22 +904,22 @@
 
     $('#call-stream-table').innerHTML = filtered.length
       ? `<table>
-          <thead><tr><th>时间</th><th>会话 / 步骤</th><th>模型</th><th>输入</th><th>输出</th><th>参考费用</th><th>工具调用</th></tr></thead>
+          <thead><tr><th>时间</th><th>会话 / 步骤</th><th>模型</th><th data-numeric="true">输入</th><th data-numeric="true">输出</th><th data-numeric="true">参考费用</th><th>工具调用</th></tr></thead>
           <tbody>
             ${filtered.slice(0, 60).map((c) => `
               <tr>
                 <td class="mono">${fmtTime(c.createdAt)}</td>
                 <td>${esc(c.conversationTitle)} <span class="hint mono">#${c.stepIndex}</span></td>
                 <td class="mono">${esc(c.model)}</td>
-                <td>${fmtCompact(c.inputTokens)}</td>
-                <td>${fmtCompact(c.outputTokens)}</td>
-                <td>${fmtMoney(c.costUsd, snap)}</td>
+                <td data-numeric="true">${fmtCompact(c.inputTokens)}</td>
+                <td data-numeric="true">${fmtCompact(c.outputTokens)}</td>
+                <td data-numeric="true">${fmtMoney(c.costUsd, snap)}</td>
                 <td class="mono">${esc((c.tools || []).map((t) => t.name).join(', ') || '-')}</td>
               </tr>
             `).join('')}
           </tbody>
         </table>`
-      : '<div class="empty-state">当前筛选条件下暂无 AI 调用记录</div>';
+      : '<div class="empty-state">当前筛选条件下暂无模型调用记录</div>';
 
     renderOverviewCalls($('#overview-calls-preview'), calls, snap);
 
@@ -880,14 +935,14 @@
       `;
       $('#process-list-table').innerHTML = proc.processes.length
         ? `<table>
-            <thead><tr><th>进程名</th><th>PID</th><th>工作集内存</th><th>CPU 时间</th></tr></thead>
+            <thead><tr><th>进程名</th><th data-numeric="true">PID</th><th data-numeric="true">工作集内存</th><th data-numeric="true">CPU 时间</th></tr></thead>
             <tbody>
               ${proc.processes.map((p) => `
                 <tr>
                   <td class="mono"><strong>${esc(p.name)}</strong></td>
-                  <td class="mono">${p.pid}</td>
-                  <td class="mono">${p.memoryMB} MB</td>
-                  <td class="mono">${p.cpuSec !== null ? `${p.cpuSec} 秒` : '-'}</td>
+                  <td class="mono" data-numeric="true">${p.pid}</td>
+                  <td class="mono" data-numeric="true">${p.memoryMB} MB</td>
+                  <td class="mono" data-numeric="true">${p.cpuSec !== null ? `${p.cpuSec} 秒` : '-'}</td>
                 </tr>
               `).join('')}
             </tbody>
@@ -930,7 +985,8 @@
 
     const metric = state.heatmapMetric;
     const daily = snap.heatmaps.daily || [];
-    const maxDaily = Math.max(0.00001, ...daily.map((d) => Number(d[metric] || 0)));
+    const rawMaxDaily = daily.reduce((mx, d) => Math.max(mx, Number(d[metric] || 0)), 0);
+    const maxDaily = Math.max(0.00001, rawMaxDaily);
 
     const firstWeekday = daily[0]?.weekday ?? 0;
     const cells = [];
@@ -963,13 +1019,13 @@
     dailyHtml += '</div>';
     dailyHtml += `
       <div class="heat-legend">
-        <span>少</span>
+        <span class="mono">0</span>
         <div class="heat-cell" data-level="0"></div>
         <div class="heat-cell" data-level="1"></div>
         <div class="heat-cell" data-level="2"></div>
         <div class="heat-cell" data-level="3"></div>
         <div class="heat-cell" data-level="4"></div>
-        <span>多 (最近 84 天，全部本地会话)</span>
+        <span class="mono">近 84 天 · ${esc(formatHeatPeak(metric, rawMaxDaily, snap))}</span>
       </div>
     `;
     $('#daily-heatmap-wrap').innerHTML = dailyHtml;
