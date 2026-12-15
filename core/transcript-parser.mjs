@@ -43,11 +43,11 @@ export function normalizeToolArgs(rawArgs) {
 }
 
 /**
- * Normalize `tool_calls` from a PLANNER_RESPONSE entry (array or JSON string).
+ * Extract raw parsed tool calls with normalized args for internal inspection.
  * @param {unknown} rawToolCalls
- * @returns {Array<{ name: string, summary: string }>}
+ * @returns {Array<{ name: string, args: Record<string, unknown>, summary: string }>}
  */
-function normalizeToolCalls(rawToolCalls) {
+function extractDetailedToolCalls(rawToolCalls) {
   const arr = Array.isArray(rawToolCalls)
     ? rawToolCalls
     : (typeof rawToolCalls === 'string' ? parseArgValue(rawToolCalls) : null);
@@ -63,12 +63,12 @@ function normalizeToolCalls(rawToolCalls) {
         const cmd = String(args.CommandLine).replace(/\s+/g, ' ').trim();
         summary = cmd.length > 64 ? `${cmd.slice(0, 61)}...` : cmd;
       }
-      return { name: tc.name, summary };
+      return { name: tc.name, args, summary };
     });
 }
 
 /**
- * Extract a concise human-readable preview from the first user prompt.
+ * Extract a concise human-readable preview from the first user prompt or system delegation message.
  * @param {string} raw
  * @returns {string}
  */
@@ -80,18 +80,54 @@ function extractPromptPreview(raw) {
 }
 
 /**
- * Parse raw JSONL text of a transcript into token, call, and quota telemetry.
+ * Extract fallback prompt preview from a sub-agent SYSTEM_MESSAGE delegation payload.
+ * @param {string} raw
+ * @returns {string}
+ */
+function extractSystemMessagePreview(raw) {
+  if (typeof raw !== 'string') return '';
+  const msgMatch = raw.match(/content=([\s\S]*?)(?:\n---\n|\n<\/SYSTEM_MESSAGE>|$)/i);
+  const body = msgMatch ? msgMatch[1] : raw;
+  const cleaned = body
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  return cleaned.length > 90 ? `${cleaned.slice(0, 87)}...` : cleaned;
+}
+
+/**
+ * Compute valid generation duration and tokens/s when boundaries are reliable.
+ * @param {number} outputTokens
+ * @param {number | null} durationMs
+ */
+function finalizeTurnTiming(turn, durationMs, source) {
+  if (!Number.isFinite(durationMs) || durationMs < 200 || durationMs > 600_000) return;
+  turn.durationMs = Math.round(durationMs);
+  turn.durationSource = source;
+  turn.tokensPerSec = turn.outputTokens > 0
+    ? Math.round((turn.outputTokens / (turn.durationMs / 1000)) * 10) / 10
+    : null;
+}
+
+/**
+ * Parse raw JSONL text of a transcript into token, call, subagent-link, and quota telemetry.
  * @param {string} text
  * @param {string} conversationId
  */
 export function parseTranscriptText(text, conversationId) {
   const turns = [];
   const quotaEvents = [];
+  const spawnedChildren = [];
+  const seenChildIds = new Set();
+  const pendingSpawns = [];
 
   let userInputs = 0;
   let firstPrompt = '';
+  let inferredParentId = null;
   let firstTimestamp = null;
   let lastTimestamp = null;
+  let pendingTimedTurn = null;
 
   const lines = (text || '').split('\n');
   for (const line of lines) {
@@ -105,29 +141,65 @@ export function parseTranscriptText(text, conversationId) {
     if (!entry || typeof entry !== 'object') continue;
 
     const ts = typeof entry.created_at === 'string' ? entry.created_at : null;
+    const tsMs = ts ? Date.parse(ts) : NaN;
     if (ts) {
       if (!firstTimestamp) firstTimestamp = ts;
       lastTimestamp = ts;
     }
 
     const type = entry.type;
+    if (type === 'SYSTEM_MESSAGE') {
+      pendingTimedTurn = null;
+      const content = typeof entry.content === 'string' ? entry.content : '';
+      if (!inferredParentId && userInputs === 0 && content) {
+        const senderMatch = content.match(
+          /sender=([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})/i
+        );
+        if (senderMatch && senderMatch[1] !== conversationId) {
+          inferredParentId = senderMatch[1];
+        }
+      }
+      if (!firstPrompt && userInputs === 0 && content) {
+        firstPrompt = extractSystemMessagePreview(content);
+      }
+      continue;
+    }
+
     if (type === 'USER_INPUT') {
+      pendingTimedTurn = null;
       userInputs += 1;
-      if (!firstPrompt && typeof entry.content === 'string') {
-        firstPrompt = extractPromptPreview(entry.content);
+      if (typeof entry.content === 'string') {
+        const preview = extractPromptPreview(entry.content);
+        if (preview) firstPrompt = firstPrompt && userInputs > 1 ? firstPrompt : preview;
       }
       continue;
     }
 
     if (type === 'PLANNER_RESPONSE') {
+      pendingTimedTurn = null;
       const inputTokens = Math.max(0, Number(entry.input_tokens) || 0);
       const cacheReadTokens = Math.max(0, Number(entry.cache_read_tokens) || 0);
       const effectiveInputTokens = inputTokens + cacheReadTokens;
       const outputTokens = Math.max(0, Number(entry.output_tokens) || 0);
       const totalTokens = effectiveInputTokens + outputTokens;
-      const toolCalls = normalizeToolCalls(entry.tool_calls);
+      const detailedTools = extractDetailedToolCalls(entry.tool_calls);
+      const toolCalls = detailedTools.map(({ name, summary }) => ({ name, summary }));
 
-      turns.push({
+      for (const tc of detailedTools) {
+        if (tc.name === 'invoke_subagent') {
+          pendingSpawns.push({
+            role: String(tc.args.Role || '').trim(),
+            typeName: String(tc.args.TypeName || '').trim(),
+          });
+        } else if (tc.name === 'swarm' && tc.args.action === 'add') {
+          pendingSpawns.push({
+            role: String(tc.args.name || 'swarm-worker').trim(),
+            typeName: 'swarm',
+          });
+        }
+      }
+
+      const turn = {
         stepIndex: Number(entry.step_index) || turns.length,
         createdAt: ts,
         model: String(entry.model || 'unknown'),
@@ -137,13 +209,74 @@ export function parseTranscriptText(text, conversationId) {
         outputTokens,
         totalTokens,
         toolCalls,
-      });
+        durationMs: null,
+        durationSource: null,
+        tokensPerSec: null,
+      };
+
+      const explicitDuration = Number(entry.duration_ms ?? entry.latency_ms);
+      if (Number.isFinite(explicitDuration) && explicitDuration > 0) {
+        finalizeTurnTiming(turn, explicitDuration, 'transcript');
+      } else if (typeof entry.completed_at === 'string' && !Number.isNaN(tsMs)) {
+        const compMs = Date.parse(entry.completed_at);
+        if (!Number.isNaN(compMs)) {
+          finalizeTurnTiming(turn, compMs - tsMs, 'transcript');
+        }
+      } else if (toolCalls.length > 0 && !Number.isNaN(tsMs)) {
+        pendingTimedTurn = { turn, startMs: tsMs };
+      }
+
+      turns.push(turn);
       continue;
     }
 
-    // GENERIC or error step: detect real quota / 429 alerts without false positives on docs or passing commands
     const content = typeof entry.content === 'string' ? entry.content : '';
     const errText = typeof entry.error === 'string' ? entry.error : '';
+
+    if (type === 'GENERIC' && pendingTimedTurn) {
+      if (!Number.isNaN(tsMs)) {
+        finalizeTurnTiming(pendingTimedTurn.turn, tsMs - pendingTimedTurn.startMs, 'transcript');
+      }
+      pendingTimedTurn = null;
+    } else {
+      pendingTimedTurn = null;
+    }
+
+    if (type === 'GENERIC' && content) {
+      const subRe = /Created the following subagent:\s*\{[\s\S]*?"conversationId"\s*:\s*"([0-9a-fA-F-]{8,64})"/g;
+      let subMatch;
+      let foundDirectSub = false;
+      while ((subMatch = subRe.exec(content)) !== null) {
+        foundDirectSub = true;
+        const childId = subMatch[1];
+        if (!childId || childId === conversationId || seenChildIds.has(childId)) continue;
+        seenChildIds.add(childId);
+        const hint = pendingSpawns.shift() || { role: '', typeName: '' };
+        spawnedChildren.push({
+          conversationId: childId,
+          role: hint.role,
+          typeName: hint.typeName,
+        });
+      }
+
+      if (!foundDirectSub && /\b(swarm|worker|subagent)\b/i.test(content)) {
+        const swarmRe = /"conversationId"\s*:\s*"([0-9a-fA-F-]{8,64})"/g;
+        let swMatch;
+        while ((swMatch = swarmRe.exec(content)) !== null) {
+          const childId = swMatch[1];
+          if (!childId || childId === conversationId || seenChildIds.has(childId)) continue;
+          seenChildIds.add(childId);
+          const hint = pendingSpawns.shift() || { role: '', typeName: 'swarm' };
+          spawnedChildren.push({
+            conversationId: childId,
+            role: hint.role,
+            typeName: hint.typeName,
+          });
+        }
+      }
+    }
+
+    // GENERIC or error step: detect real quota / 429 alerts without false positives on docs or passing commands
     const combinedErr = errText || content;
     if (combinedErr) {
       const isDocOrPassingCmd =
@@ -171,6 +304,8 @@ export function parseTranscriptText(text, conversationId) {
     conversationId,
     userInputs,
     firstPrompt,
+    inferredParentId,
+    spawnedChildren,
     firstTimestamp,
     lastTimestamp,
     turns,

@@ -20,7 +20,6 @@ const archiveName = `agy-telemetry-monitor-v${version}.zip`;
 const archivePath = join(distDir, archiveName);
 
 const INCLUDE_ITEMS = [
-  'assets',
   'core',
   'docs',
   'hooks',

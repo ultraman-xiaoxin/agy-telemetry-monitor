@@ -115,10 +115,26 @@ async function handleToolCall(name, args = {}) {
     const cur = snap.config.currency;
     const rate = snap.config.usdToCnyRate;
     const pace = snap.quota.pace;
+    const tp = snap.throughput || {};
+    const activeSess = snap.activeSession;
+    const childLine = activeSess && activeSess.childrenTotal?.count > 0
+      ? `- **子会话归属**: 主会话自身 ${formatNumber(activeSess.own.totalTokens)} Token (${activeSess.own.sharePct}%) · ${activeSess.childrenTotal.count} 个子会话共 ${formatNumber(activeSess.childrenTotal.totalTokens)} Token (${activeSess.childrenTotal.sharePct}%)`
+      : null;
+    const speedParts = [];
+    if (tp.isGenerating) speedParts.push(`实时生成中 (已耗时 ${tp.liveElapsedSec ?? 0}s)`);
+    if (tp.currentTokensPerSec !== null && tp.currentTokensPerSec !== undefined) speedParts.push(`最近 ${tp.currentTokensPerSec} tok/s`);
+    if (tp.sessionAvgTokensPerSec !== null && tp.sessionAvgTokensPerSec !== undefined) {
+      speedParts.push(`${tp.sessionEnded ? '会话结束平均' : '平均'} ${tp.sessionAvgTokensPerSec} tok/s`);
+    }
+    if (tp.peakTokensPerSec !== null && tp.peakTokensPerSec !== undefined) speedParts.push(`峰值 ${tp.peakTokensPerSec} tok/s`);
+    const speedLine = `- **生成速率 (token/s)**: ${speedParts.length ? speedParts.join(' · ') : '暂无足够计时样本'}`;
+
     const text = [
       `### AGY 监测摘要 (${SCOPE_LABELS[snap.meta.scope] || snap.meta.scope} / ${RANGE_LABELS[snap.meta.range] || snap.meta.range})`,
-      `- **焦点会话**: \`${snap.meta.activeConversationId || '无'}\` (共扫描 ${snap.meta.conversationCount} 个本地会话)`,
+      `- **焦点主会话**: \`${snap.meta.activeConversationId || '无'}\` (共扫描 ${snap.meta.conversationCount} 个主会话${snap.meta.subSessionCount > 0 ? `，含 ${snap.meta.subSessionCount} 个子会话` : ''})`,
       `- **调用次数与 Token**: ${k.requests} 次请求 · 总计 ${formatNumber(k.totalTokens)} Token (输入 ${formatNumber(k.inputTokens)} / 输出 ${formatNumber(k.outputTokens)} · 均次 ${formatNumber(k.avgTokensPerCall)})`,
+      ...(childLine ? [childLine] : []),
+      speedLine,
       `- **本地参考费用**: ${formatMoney(k.totalCostUsd, cur, rate)} (均次 ${formatMoney(k.avgCostPerCallUsd, cur, rate)})`,
       `- **本地配额 (今日 / 5小时)**: ${snap.quota.dailyRequests.used}/${snap.quota.dailyRequests.limit} 次 (${snap.quota.dailyRequests.pct}%) · 5小时 ${snap.quota.fiveHour.used}/${snap.quota.fiveHour.limit} 次 · 当前速率 ${pace.requestsPerHour5h} 次/小时`,
       `- **实时调用与本地进程**: 进行中调用 ${k.activeCallCount} 个 · 匹配本地进程 ${snap.processes?.processCount ?? 0} 个`,
@@ -131,6 +147,8 @@ async function handleToolCall(name, args = {}) {
       structuredContent: {
         meta: snap.meta,
         kpis: snap.kpis,
+        throughput: snap.throughput,
+        activeSession: snap.activeSession,
         quota: snap.quota,
         processCount: snap.processes?.processCount ?? 0,
       },
@@ -152,16 +170,18 @@ async function handleToolCall(name, args = {}) {
       .filter((c) => !modelFilter || c.model.toLowerCase().includes(modelFilter) || c.modelLabel.toLowerCase().includes(modelFilter))
       .slice(0, limit);
 
-    const rows = filtered.map((c) =>
-      `| #${c.stepIndex} | ${c.modelLabel} | ${formatNumber(c.inputTokens)} | ${formatNumber(c.outputTokens)} | ${formatNumber(c.totalTokens)} | ${c.tools.map((t) => t.name).join(', ') || '-'} |`
-    );
+    const rows = filtered.map((c) => {
+      const subTag = c.isSubSession ? ` [子会话${c.agentRole ? `:${c.agentRole}` : ''}]` : '';
+      const tps = c.tokensPerSec !== null && c.tokensPerSec !== undefined ? `${c.tokensPerSec} tok/s` : '-';
+      return `| #${c.stepIndex}${subTag} | ${c.modelLabel} | ${formatNumber(c.inputTokens)} | ${formatNumber(c.outputTokens)} | ${formatNumber(c.totalTokens)} | ${tps} | ${c.tools.map((t) => t.name).join(', ') || '-'} |`;
+    });
 
     const text = [
       `### 实时 AI 调用流 (进行中 ${snap.inFlight.length} 个 · 展示 ${filtered.length} 条)`,
       '',
-      '| 步骤 | 模型 | 输入 | 输出 | 总计 | 工具调用 |',
-      '| :--- | :--- | ---: | ---: | ---: | :--- |',
-      ...(rows.length ? rows : ['| - | 暂无记录 | 0 | 0 | 0 | - |']),
+      '| 步骤 | 模型 | 输入 | 输出 | 总计 | 速率 | 工具调用 |',
+      '| :--- | :--- | ---: | ---: | ---: | ---: | :--- |',
+      ...(rows.length ? rows : ['| - | 暂无记录 | 0 | 0 | 0 | - | - |']),
     ].join('\n');
 
     return {

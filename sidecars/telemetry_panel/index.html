@@ -31,7 +31,6 @@
     <!-- Floating Left Navigation Rail (auto-collapses to compact header on narrow side panes via @container) -->
     <aside class="bento-sidebar" aria-label="主导航">
       <div class="sidebar-brand">
-        <img src="/logo.svg" alt="AGY 监测面板" class="brand-logo" />
         <div class="brand-copy">
           <div class="brand-title">AGY 监测面板</div>
           <div class="brand-tag">只读本地 · 合规免 TUN</div>
@@ -217,6 +216,8 @@
         <main id="tab-content" class="bento-stage">
           <!-- Overview Tab (MailPulse Unified Bento Sheet + Trend Card) -->
           <section class="tab-panel active" id="panel-overview">
+            <div id="session-speed-banner" class="speed-banner" hidden></div>
+
             <div class="bento-sheet">
               <!-- Top 4-Column KPI Strip -->
               <div class="kpi-strip" id="kpi-grid" role="region" aria-label="核心指标">
@@ -244,13 +245,13 @@
                         <path d="M3.34 19a10 10 0 1 1 17.32 0" />
                       </svg>
                     </span>
-                    <span class="kpi-label">近期调用频次</span>
+                    <span class="kpi-label">生成速率 (token/s)</span>
                   </div>
                   <div class="kpi-mid">
-                    <div class="kpi-value" id="kpi-quota"><span class="skeleton-line"></span></div>
-                    <span class="kpi-pill info" id="kpi-quota-foot">速率 --</span>
+                    <div class="kpi-value" id="kpi-speed"><span class="skeleton-line"></span></div>
+                    <span class="kpi-pill info" id="kpi-speed-pill">等待统计</span>
                   </div>
-                  <div class="kpi-foot" id="kpi-quota-sub">近 5 小时 ÷ 窗口调用统计</div>
+                  <div class="kpi-foot" id="kpi-speed-sub">实时与会话结束平均速率</div>
                 </article>
 
                 <article class="kpi-cell">
@@ -354,6 +355,20 @@
                   <div id="overview-models-table" class="engage-list"></div>
                 </div>
               </div>
+            </div>
+
+            <!-- Sub-Session Token Attribution Card (auto-shown when main session has sub-sessions) -->
+            <div class="bento-card" id="subsession-breakdown-card" hidden>
+              <div class="card-head">
+                <div>
+                  <h3>主会话与子会话 Token 归属明细</h3>
+                  <span class="hint">自动将多 Agent 代理下的子会话消耗归属到主会话，点击可按占比明细查看</span>
+                </div>
+                <div class="head-right-group">
+                  <span class="insight-pill brand" id="subsession-summary-pill">主会话 100%</span>
+                </div>
+              </div>
+              <div id="overview-subsessions-list" class="subsession-list"></div>
             </div>
 
             <!-- Standalone Daily Trend Bento Card -->

@@ -54,6 +54,7 @@ export function readHookEvents(dataDir, limit = 5000) {
   const sliced = lines.slice(-limit);
   const events = [];
   const byConversation = {};
+  const pendingByConv = new Map();
   const quotaEvents = [];
 
   for (const line of sliced) {
@@ -67,6 +68,7 @@ export function readHookEvents(dataDir, limit = 5000) {
     events.push(ev);
 
     const cid = ev.conversationId;
+    const evMs = typeof ev.ts === 'string' ? Date.parse(ev.ts) : NaN;
     if (cid) {
       if (!byConversation[cid]) {
         byConversation[cid] = {
@@ -74,8 +76,12 @@ export function readHookEvents(dataDir, limit = 5000) {
           lastTs: null,
           lastTool: null,
           lastTerminationReason: null,
+          lastStopTs: null,
+          lastStopMs: null,
           fullyIdle: true,
           hookEventCount: 0,
+          invocations: [],
+          activeInvocation: null,
         };
       }
       const state = byConversation[cid];
@@ -83,10 +89,49 @@ export function readHookEvents(dataDir, limit = 5000) {
       state.lastEvent = ev.hookEventName || state.lastEvent;
       state.lastTs = ev.ts || state.lastTs;
       if (ev.toolName) state.lastTool = ev.toolName;
-      if (ev.hookEventName === 'PreInvocation') state.fullyIdle = false;
-      if (ev.hookEventName === 'Stop') {
+
+      if (ev.hookEventName === 'PreInvocation') {
+        state.fullyIdle = false;
+        if (!Number.isNaN(evMs)) {
+          pendingByConv.set(cid, {
+            startMs: evMs,
+            startTs: ev.ts,
+            modelName: ev.modelName || null,
+            firstToolMs: null,
+            hadTools: false,
+          });
+        }
+      } else if (ev.hookEventName === 'PostToolUse') {
+        const pending = pendingByConv.get(cid);
+        if (pending) {
+          pending.hadTools = true;
+          if (!pending.firstToolMs && !Number.isNaN(evMs)) {
+            pending.firstToolMs = evMs;
+          }
+        }
+      } else if (ev.hookEventName === 'PostInvocation') {
+        const pending = pendingByConv.get(cid);
+        if (pending && !Number.isNaN(evMs)) {
+          const durationMs = evMs - pending.startMs;
+          if (durationMs >= 100 && durationMs <= 600_000) {
+            state.invocations.push({
+              startMs: pending.startMs,
+              endMs: evMs,
+              durationMs,
+              modelName: pending.modelName || ev.modelName || null,
+              hadTools: pending.hadTools,
+            });
+          }
+        }
+        pendingByConv.delete(cid);
+      } else if (ev.hookEventName === 'Stop') {
         state.fullyIdle = ev.fullyIdle !== false;
         state.lastTerminationReason = ev.terminationReason || null;
+        state.lastStopTs = ev.ts || state.lastStopTs;
+        if (!Number.isNaN(evMs)) state.lastStopMs = evMs;
+        if (state.fullyIdle) {
+          pendingByConv.delete(cid);
+        }
       }
     }
 
@@ -103,6 +148,18 @@ export function readHookEvents(dataDir, limit = 5000) {
         source: 'hook',
         excerpt: reason ? `Stop: ${reason}${err ? ` (${err})` : ''}` : err.slice(0, 180),
       });
+    }
+  }
+
+  for (const [cid, state] of Object.entries(byConversation)) {
+    const pending = pendingByConv.get(cid);
+    if (pending && state.fullyIdle === false) {
+      state.activeInvocation = {
+        startMs: pending.startMs,
+        startTs: pending.startTs,
+        modelName: pending.modelName,
+        hadTools: pending.hadTools,
+      };
     }
   }
 

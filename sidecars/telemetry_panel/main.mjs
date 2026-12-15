@@ -43,8 +43,6 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = join(__dirname, '..', '..');
 
-const LOGO_SVG_PATH = join(__dirname, '..', '..', 'assets', 'logo.svg');
-
 class StandaloneResponse {
   constructor(body, options = {}) {
     this.body = body;
@@ -154,9 +152,11 @@ function csvCell(val) {
 
 function buildCsvReport(snapshot) {
   const lines = [
-    ['时间', '会话ID', '步骤序号', '模型', '输入Token', '输出Token', '总Token', '参考费用(美元)', '调用工具'].join(','),
+    ['时间', '会话ID', '步骤序号', '模型', '输入Token', '输出Token', '总Token', '参考费用(美元)', '调用工具', '是否子会话', '耗时(秒)', '生成速率(tok/s)'].join(','),
   ];
   for (const c of snapshot.callStream || []) {
+    const durSec = c.durationMs ? (c.durationMs / 1000).toFixed(2) : '';
+    const tps = c.tokensPerSec !== null && c.tokensPerSec !== undefined ? String(c.tokensPerSec) : '';
     lines.push([
       csvCell(c.createdAt || ''),
       csvCell(c.conversationId),
@@ -167,6 +167,9 @@ function buildCsvReport(snapshot) {
       csvCell(c.totalTokens),
       csvCell(Number(c.costUsd || 0).toFixed(6)),
       csvCell((c.tools || []).map((t) => t.name).join(';')),
+      csvCell(c.isSubSession ? '是' : '否'),
+      csvCell(durSec),
+      csvCell(tps),
     ].join(','));
   }
   return `\uFEFF${lines.join('\n')}\n`;
@@ -378,11 +381,6 @@ export async function createTelemetrySidecar(options = {}) {
       headers: { 'Cache-Control': 'no-store' },
     });
   }, 'GET');
-
-  app.api('/logo.svg', () => new ResponseImpl(
-    readFileSync(LOGO_SVG_PATH, 'utf-8'),
-    { contentType: 'image/svg+xml' }
-  ), 'GET');
 
   app.api('/api/themes', () => {
     const cfg = loadConfig(dataDir);

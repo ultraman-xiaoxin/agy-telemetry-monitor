@@ -18,7 +18,10 @@
     proxyStatus: null,
     selectedScript: 'launch-agy-proxy.bat',
     activeTab: 'overview',
+    expandedCostConvs: new Set(),
   };
+
+  let liveSpeedTimer = null;
 
   const TAB_META = {
     overview: {
@@ -815,16 +818,19 @@
     }
     container.innerHTML = calls.slice(0, 6).map((c) => {
       const toolsStr = (c.tools || []).map((t) => t.name).join(', ');
-      const subText = toolsStr
-        ? `${fmtTime(c.createdAt)} · ${toolsStr}`
-        : `${fmtTime(c.createdAt)} · ${c.conversationTitle}`;
+      const tpsText = c.tokensPerSec !== null && c.tokensPerSec !== undefined ? `${c.tokensPerSec} tok/s` : '';
+      const subTag = c.isSubSession ? `<span class="pill info">子会话</span> ` : '';
+      const subParts = [fmtTime(c.createdAt)];
+      if (tpsText) subParts.push(tpsText);
+      if (toolsStr) subParts.push(toolsStr);
+      else subParts.push(c.conversationTitle);
       return `
         <div class="compact-row">
           <div class="compact-left">
             <span class="compact-badge mono">#${c.stepIndex}</span>
             <div class="compact-text">
-              <div class="compact-title">${esc(c.modelLabel)}</div>
-              <div class="compact-sub mono">${esc(subText)}</div>
+              <div class="compact-title">${subTag}${esc(c.modelLabel)}</div>
+              <div class="compact-sub mono">${esc(subParts.join(' · '))}</div>
             </div>
           </div>
           <div class="compact-right mono">
@@ -834,6 +840,181 @@
         </div>
       `;
     }).join('');
+  }
+
+  function renderSubsessionBreakdown(snap) {
+    const card = $('#subsession-breakdown-card');
+    const list = $('#overview-subsessions-list');
+    const summaryPill = $('#subsession-summary-pill');
+    if (!card || !list) return;
+
+    const activeSess = snap.activeSession;
+    const children = activeSess?.children || [];
+    if (!activeSess || children.length === 0) {
+      card.hidden = true;
+      list.innerHTML = '';
+      return;
+    }
+
+    card.hidden = false;
+    if (summaryPill) {
+      summaryPill.textContent = `主会话 ${activeSess.own.sharePct}% · ${activeSess.childrenTotal.count} 个子会话 ${activeSess.childrenTotal.sharePct}%`;
+    }
+
+    const totalTok = Math.max(1, Number(activeSess.total?.totalTokens || 0));
+    const own = activeSess.own;
+    const ownTps = own.avgTokensPerSec !== null && own.avgTokensPerSec !== undefined
+      ? ` · ${own.avgTokensPerSec} tok/s`
+      : '';
+
+    const ownRow = `
+      <div class="subsession-row">
+        <div class="subsession-left">
+          <span class="pill info">主会话</span>
+          <div class="compact-text">
+            <div class="compact-title">${esc(activeSess.title)}</div>
+            <div class="compact-sub mono">${fmtInt(own.requests)} 轮 · 入 ${fmtCompact(own.inputTokens)} / 出 ${fmtCompact(own.outputTokens)}${esc(ownTps)}</div>
+          </div>
+        </div>
+        ${renderBlockMeter(own.totalTokens / totalTok, 16)}
+        <div class="compact-right mono">
+          <strong>${fmtCompact(own.totalTokens)} (${own.sharePct}%)</strong>
+          <span>${fmtMoney(own.costUsd, snap)}</span>
+        </div>
+      </div>
+    `;
+
+    const childRows = children.map((ch) => {
+      const indentCls = ch.depth > 1 ? ' subsession-tree-indent' : '';
+      const roleLabel = ch.role ? `子会话 · ${ch.role}` : (ch.typeName ? `子会话 · ${ch.typeName}` : '子会话');
+      const statusDot = ch.status === 'running' ? '<span class="live-pulse-dot" title="运行中"></span>' : '';
+      const chTps = ch.avgTokensPerSec !== null && ch.avgTokensPerSec !== undefined
+        ? ` · ${ch.avgTokensPerSec} tok/s`
+        : '';
+      return `
+        <div class="subsession-row">
+          <div class="subsession-left${indentCls}">
+            ${statusDot}
+            <span class="pill">${esc(roleLabel)}</span>
+            <div class="compact-text">
+              <div class="compact-title">${esc(ch.title)}</div>
+              <div class="compact-sub mono">${fmtInt(ch.requests)} 轮 · 入 ${fmtCompact(ch.inputTokens)} / 出 ${fmtCompact(ch.outputTokens)}${esc(chTps)}</div>
+            </div>
+          </div>
+          ${renderBlockMeter(ch.totalTokens / totalTok, 16)}
+          <div class="compact-right mono">
+            <strong>${fmtCompact(ch.totalTokens)} (${ch.sharePct}%)</strong>
+            <span>${fmtMoney(ch.costUsd, snap)}</span>
+          </div>
+        </div>
+      `;
+    }).join('');
+
+    list.innerHTML = ownRow + childRows;
+  }
+
+  function updateLiveElapsedDom(startTs) {
+    const startMs = Date.parse(startTs || '');
+    if (Number.isNaN(startMs)) return;
+    const elapsed = Math.max(0, (Date.now() - startMs) / 1000).toFixed(1);
+    const pillElapsed = $('#kpi-live-elapsed');
+    if (pillElapsed) pillElapsed.textContent = `${elapsed}s`;
+    const bannerElapsed = $('#banner-live-elapsed');
+    if (bannerElapsed) bannerElapsed.textContent = `${elapsed}s`;
+    const subElapsed = $('#kpi-sub-elapsed');
+    if (subElapsed) subElapsed.textContent = `${elapsed}s`;
+  }
+
+  function renderThroughputKpiAndBanner(snap) {
+    const tp = snap.throughput || {};
+    const activeSess = snap.activeSession;
+    const speedEl = $('#kpi-speed');
+    const pillEl = $('#kpi-speed-pill');
+    const subEl = $('#kpi-speed-sub');
+    const bannerEl = $('#session-speed-banner');
+
+    if (liveSpeedTimer) {
+      clearInterval(liveSpeedTimer);
+      liveSpeedTimer = null;
+    }
+
+    if (speedEl && pillEl && subEl) {
+      speedEl.classList.remove('compact-val');
+      if (tp.isGenerating) {
+        const liveVal = tp.recentTokensPerSec ?? tp.currentTokensPerSec;
+        if (liveVal !== null && liveVal !== undefined) {
+          speedEl.textContent = `${liveVal} tok/s`;
+        } else {
+          speedEl.classList.add('compact-val');
+          speedEl.textContent = '实时生成中';
+        }
+        const elStr = Number(tp.liveElapsedSec || 0).toFixed(1);
+        pillEl.className = 'kpi-pill good';
+        pillEl.innerHTML = `<span class="live-pulse-dot" aria-hidden="true"></span><span>实时 · <span id="kpi-live-elapsed">${elStr}s</span></span>`;
+        subEl.innerHTML = `已耗时 <span id="kpi-sub-elapsed">${elStr}s</span>${tp.sessionAvgTokensPerSec != null ? ` · 累计均速 ${tp.sessionAvgTokensPerSec} tok/s` : ' · 完成后计算全轮均值'}`;
+      } else if (tp.sessionEnded && tp.sessionAvgTokensPerSec !== null && tp.sessionAvgTokensPerSec !== undefined) {
+        speedEl.classList.add('compact-val');
+        speedEl.textContent = `会话平均 ${tp.sessionAvgTokensPerSec} tok/s`;
+        pillEl.className = 'kpi-pill info';
+        pillEl.textContent = '会话已结束 · 平均';
+        subEl.textContent = `峰值 ${tp.peakTokensPerSec ?? '--'} tok/s · 已测 ${tp.measuredTurns} 轮 (${fmtCompact(tp.totalOutputTokensMeasured)} 出)`;
+      } else if (tp.sessionAvgTokensPerSec !== null && tp.sessionAvgTokensPerSec !== undefined) {
+        speedEl.textContent = `${tp.recentTokensPerSec ?? tp.sessionAvgTokensPerSec} tok/s`;
+        pillEl.className = 'kpi-pill info';
+        pillEl.textContent = `均 ${tp.sessionAvgTokensPerSec} tok/s`;
+        subEl.textContent = `峰值 ${tp.peakTokensPerSec ?? '--'} tok/s · 已测 ${tp.measuredTurns} 轮 (${fmtCompact(tp.totalOutputTokensMeasured)} 出)`;
+      } else {
+        speedEl.classList.add('compact-val');
+        speedEl.textContent = '暂无样本';
+        pillEl.className = 'kpi-pill';
+        pillEl.textContent = `今日 ${fmtInt(snap.quota.dailyRequests.used)} 次`;
+        subEl.textContent = '完成模型输出后自动统计 token/s';
+      }
+    }
+
+    if (bannerEl) {
+      const childNote = activeSess?.childrenTotal?.count > 0
+        ? ` · 含 ${activeSess.childrenTotal.count} 个子会话`
+        : '';
+      if (tp.isGenerating) {
+        const elStr = Number(tp.liveElapsedSec || 0).toFixed(1);
+        bannerEl.hidden = false;
+        bannerEl.className = 'speed-banner live';
+        bannerEl.innerHTML = `
+          <div class="speed-banner-left">
+            <span class="live-pulse-dot" aria-hidden="true"></span>
+            <strong>实时输出监测中</strong>
+            <span>已耗时 <strong class="mono" id="banner-live-elapsed">${elStr}s</strong>${esc(childNote)}</span>
+          </div>
+          <div class="speed-banner-right mono">
+            ${tp.recentTokensPerSec != null ? `<span>近期 ${tp.recentTokensPerSec} tok/s</span>` : ''}
+            ${tp.sessionAvgTokensPerSec != null ? `<span>· 累计平均 ${tp.sessionAvgTokensPerSec} tok/s</span>` : ''}
+          </div>
+        `;
+      } else if (tp.sessionEnded && tp.sessionAvgTokensPerSec !== null && tp.sessionAvgTokensPerSec !== undefined) {
+        bannerEl.hidden = false;
+        bannerEl.className = 'speed-banner ended';
+        bannerEl.innerHTML = `
+          <div class="speed-banner-left">
+            ${iconSvg('check-circle', 'ui-icon-xs status-icon-brand')}
+            <strong>会话已结束 · 平均生成速率 ${tp.sessionAvgTokensPerSec} tok/s</strong>
+            <span>${esc(childNote.replace(/^ · /, '') || '本会话统计已完成')}</span>
+          </div>
+          <div class="speed-banner-right mono">
+            <span>峰值 ${tp.peakTokensPerSec ?? '--'} tok/s</span>
+            <span>· 已测 ${tp.measuredTurns} 轮</span>
+            <span>· 输出 ${fmtCompact(tp.totalOutputTokensMeasured)} Token (${tp.totalDurationSecMeasured}s)</span>
+          </div>
+        `;
+      } else {
+        bannerEl.hidden = true;
+        bannerEl.innerHTML = '';
+      }
+    }
+
+    if (tp.isGenerating && tp.liveStartedAt && state.polling) {
+      liveSpeedTimer = setInterval(() => updateLiveElapsedDom(tp.liveStartedAt), 1000);
+    }
   }
 
   function renderModelsTable(container, models, snap) {
@@ -884,8 +1065,8 @@
 
     $('#inflight-banner').innerHTML = inFlight.map((f) => `
       <div class="inflight-item">
-        <span><strong>进行中调用</strong> · ${esc(f.conversationTitle)}（${esc(HOOK_EVENT_LABELS[f.hookEventName] || f.hookEventName || '模型调用中')}）</span>
-        <span class="pill info">${esc(f.lastTool || '等待模型响应')} · ${fmtTime(f.ts)}</span>
+        <span>${f.isSubSession ? '<span class="pill">子会话</span> ' : ''}<strong>进行中调用</strong> · ${esc(f.conversationTitle)}（${esc(HOOK_EVENT_LABELS[f.hookEventName] || f.hookEventName || '模型调用中')}）</span>
+        <span class="pill info">${esc(f.lastTool || '等待模型响应')} · ${f.elapsedSec !== null && f.elapsedSec !== undefined ? `${f.elapsedSec}s · ` : ''}${fmtTime(f.ts)}</span>
       </div>
     `).join('');
 
@@ -898,21 +1079,23 @@
         c.model.toLowerCase().includes(q) ||
         c.modelLabel.toLowerCase().includes(q) ||
         c.conversationTitle.toLowerCase().includes(q) ||
+        (c.agentRole || '').toLowerCase().includes(q) ||
         toolText.includes(q)
       );
     });
 
     $('#call-stream-table').innerHTML = filtered.length
       ? `<table>
-          <thead><tr><th>时间</th><th>会话 / 步骤</th><th>模型</th><th data-numeric="true">输入</th><th data-numeric="true">输出</th><th data-numeric="true">参考费用</th><th>工具调用</th></tr></thead>
+          <thead><tr><th>时间</th><th>会话 / 步骤</th><th>模型</th><th data-numeric="true">输入</th><th data-numeric="true">输出</th><th data-numeric="true">速率</th><th data-numeric="true">参考费用</th><th>工具调用</th></tr></thead>
           <tbody>
             ${filtered.slice(0, 60).map((c) => `
               <tr>
                 <td class="mono">${fmtTime(c.createdAt)}</td>
-                <td>${esc(c.conversationTitle)} <span class="hint mono">#${c.stepIndex}</span></td>
+                <td>${c.isSubSession ? `<span class="pill info">${esc(c.agentRole || '子会话')}</span> ` : ''}${esc(c.conversationTitle)} <span class="hint mono">#${c.stepIndex}</span></td>
                 <td class="mono">${esc(c.model)}</td>
                 <td data-numeric="true">${fmtCompact(c.inputTokens)}</td>
                 <td data-numeric="true">${fmtCompact(c.outputTokens)}</td>
+                <td class="mono" data-numeric="true">${c.tokensPerSec !== null && c.tokensPerSec !== undefined ? `${c.tokensPerSec} tok/s` : '-'}</td>
                 <td data-numeric="true">${fmtMoney(c.costUsd, snap)}</td>
                 <td class="mono">${esc((c.tools || []).map((t) => t.name).join(', ') || '-')}</td>
               </tr>
@@ -1061,27 +1244,60 @@
     });
   }
 
-  function renderCostTab(snap) {
-    renderDailyCostChart($('#cost-daily-chart'), snap.dailyTrend, snap);
-    renderModelsTable($('#cost-models-table'), snap.models, snap);
-
+  function renderCostConvsList(snap) {
     const convs = [...(snap.conversations || [])].sort((a, b) => b.totalCostUsd - a.totalCostUsd).slice(0, 12);
-    $('#cost-convs-table').innerHTML = convs.length
-      ? convs.map((c, idx) => `
-          <div class="compact-row clickable conv-row" data-conv="${esc(c.id)}">
-            <div class="compact-left">
-              <span class="compact-badge mono">${idx + 1}</span>
-              <div class="compact-text">
-                <div class="compact-title">${esc(c.title)}</div>
-                <div class="compact-sub mono">${fmtInt(c.requestCount)} 次请求 · ${fmtCompact(c.totalTokens)} Token</div>
+    const box = $('#cost-convs-table');
+    if (!box) return;
+    box.innerHTML = convs.length
+      ? convs.map((c, idx) => {
+          const hasChildren = (c.children || []).length > 0;
+          const isExpanded = hasChildren && state.expandedCostConvs.has(c.id);
+          const subSummary = hasChildren
+            ? ` · 含 ${c.childCount} 子会话 (${fmtCompact(c.childrenTokens)})`
+            : '';
+          const expandBtn = hasChildren
+            ? `<button type="button" class="subsession-expand-btn" data-expand-conv="${esc(c.id)}" aria-expanded="${isExpanded ? 'true' : 'false'}">${isExpanded ? '收起子会话 ▴' : `子会话 (${c.childCount}) ▾`}</button>`
+            : '';
+          const childrenHtml = isExpanded
+            ? `<div class="cost-sub-list">${c.children.map((ch) => `
+                <div class="cost-sub-row">
+                  <div class="compact-text">
+                    <div class="compact-title">${ch.role ? `<span class="pill">${esc(ch.role)}</span> ` : ''}${esc(ch.title)}</div>
+                    <div class="compact-sub mono">${fmtInt(ch.requestCount)} 轮 · ${fmtCompact(ch.totalTokens)} Token (${ch.sharePct}%)</div>
+                  </div>
+                  <div class="compact-right mono"><strong>${fmtMoney(ch.totalCostUsd, snap)}</strong></div>
+                </div>
+              `).join('')}</div>`
+            : '';
+          return `
+            <div class="compact-row clickable conv-row" data-conv="${esc(c.id)}">
+              <div class="compact-left">
+                <span class="compact-badge mono">${idx + 1}</span>
+                <div class="compact-text">
+                  <div class="compact-title">${esc(c.title)}</div>
+                  <div class="compact-sub mono">${fmtInt(c.requestCount)} 次请求 · ${fmtCompact(c.totalTokens)} Token${esc(subSummary)}</div>
+                </div>
+              </div>
+              <div class="compact-right mono">
+                ${expandBtn}
+                <strong>${fmtMoney(c.totalCostUsd, snap)}</strong>
               </div>
             </div>
-            <div class="compact-right mono">
-              <strong>${fmtMoney(c.totalCostUsd, snap)}</strong>
-            </div>
-          </div>
-        `).join('')
+            ${childrenHtml}
+          `;
+        }).join('')
       : '<div class="empty-state">暂无会话数据</div>';
+
+    $$('.subsession-expand-btn').forEach((btn) => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const cid = btn.dataset.expandConv;
+        if (!cid) return;
+        if (state.expandedCostConvs.has(cid)) state.expandedCostConvs.delete(cid);
+        else state.expandedCostConvs.add(cid);
+        renderCostConvsList(snap);
+      });
+    });
 
     $$('.conv-row').forEach((row) => {
       row.addEventListener('click', () => {
@@ -1092,6 +1308,12 @@
         fetchTelemetry(true);
       });
     });
+  }
+
+  function renderCostTab(snap) {
+    renderDailyCostChart($('#cost-daily-chart'), snap.dailyTrend, snap);
+    renderModelsTable($('#cost-models-table'), snap.models, snap);
+    renderCostConvsList(snap);
 
     const alerts = snap.quota?.rateLimitEvents || [];
     $('#rate-limit-list').innerHTML = alerts.length
@@ -1123,24 +1345,32 @@
     const select = $('#conv-select');
     const currentVal = state.conversationId || snap.meta.activeConversationId;
     select.innerHTML = (snap.conversations || []).map((c) => {
-      return `<option value="${esc(c.id)}">${esc(c.title)} (${c.requestCount}轮)</option>`;
+      const childTag = c.childCount > 0 ? ` · 含${c.childCount}子会话` : '';
+      return `<option value="${esc(c.id)}">${esc(c.title)} (${c.requestCount}轮${childTag})</option>`;
     }).join('') || '<option value="">未发现本地会话</option>';
     if (currentVal) select.value = currentVal;
 
-    $('#meta-summary').textContent = `会话 ${snap.meta.conversationCount} · ${fmtTime(snap.meta.generatedAt)}`;
+    $('#meta-summary').textContent = `主会话 ${snap.meta.conversationCount} · ${fmtTime(snap.meta.generatedAt)}`;
 
     const k = snap.kpis;
+    const activeSess = snap.activeSession;
+    const hasChildren = Boolean(activeSess && activeSess.childrenTotal?.count > 0);
     $('#kpi-tokens').textContent = fmtCompact(k.totalTokens);
-    $('#kpi-tokens-sub').textContent = `共 ${fmtInt(k.requests)} 次请求 · 均次 ${fmtCompact(k.avgTokensPerCall)}`;
+    $('#kpi-tokens-sub').textContent = hasChildren && state.scope === 'current'
+      ? `主会话 ${fmtCompact(activeSess.own.totalTokens)} + ${activeSess.childrenTotal.count} 子会话 ${fmtCompact(activeSess.childrenTotal.totalTokens)}`
+      : `共 ${fmtInt(k.requests)} 次请求 · 均次 ${fmtCompact(k.avgTokensPerCall)}`;
     $('#kpi-token-pills').innerHTML = `
       <span class="pill info">入 ${fmtCompact(k.inputTokens)}</span>
       <span class="pill good">出 ${fmtCompact(k.outputTokens)}</span>
+      ${hasChildren && state.scope === 'current'
+        ? `<button type="button" class="pill info clickable-pill" id="kpi-subsession-jump" title="查看主会话与子会话 Token 归属明细">含 ${activeSess.childrenTotal.count} 子会话 ▾</button>`
+        : ''}
     `;
+    on('#kpi-subsession-jump', 'click', () => {
+      $('#subsession-breakdown-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
 
-    const dq = snap.quota.dailyRequests;
-    $('#kpi-quota').textContent = `今日 ${fmtInt(dq.used)} 次`;
-    $('#kpi-quota-sub').textContent = `近 5 小时 ${fmtInt(snap.quota.fiveHour.used)} 次 · 本月 ${fmtInt(snap.quota.monthlyRequests.used)} 次`;
-    $('#kpi-quota-foot').textContent = `${snap.quota.pace?.requestsPerHour5h || 0} 次/h · 限流 ${snap.quota.rateLimitEvents.length}`;
+    renderThroughputKpiAndBanner(snap);
 
     $('#kpi-cost').textContent = fmtMoney(k.totalCostUsd, snap);
     $('#kpi-cost-sub').textContent = `均次调用约 ${fmtMoney(k.avgCostPerCallUsd, snap)}`;
@@ -1155,6 +1385,7 @@
       monitorBadge.textContent = String(procCount);
     }
 
+    renderSubsessionBreakdown(snap);
     renderDailyTrendChart($('#overview-trend-chart'), snap.dailyTrend, snap);
     renderOverviewHeatmap(snap);
     renderQuotaBars($('#overview-quota-bars'), snap.quota, snap);
@@ -1196,7 +1427,7 @@
       const data = await resp.json();
       if (data.etag) state.etag = data.etag;
       if (data.unchanged) {
-        $('#meta-summary').textContent = `会话 ${state.snapshot?.meta?.conversationCount || 0} · ${fmtTime(data.generatedAt)}`;
+        $('#meta-summary').textContent = `主会话 ${state.snapshot?.meta?.conversationCount || 0} · ${fmtTime(data.generatedAt)}`;
         return;
       }
       if (data && data.kpis && data.config) {

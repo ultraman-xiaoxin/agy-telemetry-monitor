@@ -87,6 +87,11 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(html, /proxy-master-toggle/);
     assert.match(html, /proxy-reapply-btn/);
     assert.match(html, /proxy-restart-banner/);
+    assert.match(html, /subsession-breakdown-card/);
+    assert.match(html, /session-speed-banner/);
+    assert.match(html, /kpi-speed/);
+    assert.doesNotMatch(html, /\/logo\.svg/);
+    assert.doesNotMatch(html, /brand-logo/);
     assert.doesNotMatch(html, /type="module"/);
     assert.doesNotMatch(html, /theme-btn/);
     assert.doesNotMatch(html, /id="config-form"/);
@@ -99,6 +104,11 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(css, /#635bff/i);
     assert.match(css, /#ecebfe/i);
     assert.match(css, /#f2f4f7/i);
+    assert.match(css, /#21252b/i);
+    assert.match(css, /#282c34/i);
+    assert.match(css, /#2c313c/i);
+    assert.match(css, /#abb2bf/i);
+    assert.match(css, /padding:\s*5px 7px/);
     assert.match(css, /dashed/);
     assert.match(css, /rgba\(16,\s*24,\s*40,\s*0\.03\)/);
     assert.match(css, /in oklab/);
@@ -110,9 +120,14 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(js, /startViewTransition/);
     assert.match(js, /renderBlockMeter/);
     assert.match(js, /renderOverviewHeatmap/);
+    assert.match(js, /renderSubsessionBreakdown/);
+    assert.match(js, /renderThroughputKpiAndBanner/);
     assert.match(js, /applyThemeMode/);
     assert.match(js, /applyThemeColor/);
     assert.match(js, /--heat-pct/);
+
+    const logoResp = await fetch(`${base}/logo.svg`);
+    assert.equal(logoResp.status, 404);
 
     // Verify all registered route handlers are strictly synchronous (sidecar_sdk compatibility)
     for (const r of app.routes) {
@@ -128,6 +143,8 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.equal(t1.unchanged, false);
     assert.equal(t1.kpis.requests, 1);
     assert.equal(t1.kpis.totalTokens, 2100);
+    assert.ok(t1.throughput && typeof t1.throughput === 'object');
+    assert.ok(t1.activeSession && typeof t1.activeSession === 'object');
     assert.equal(t1.processes.processCount, 1);
     assert.equal(t1.processes.proxyEnv.entries[0].value, 'http://***:***@127.0.0.1:7890');
 

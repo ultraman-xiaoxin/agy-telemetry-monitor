@@ -78,3 +78,86 @@ test('parseTranscriptFile caches by mtime/size and refreshes on update', () => {
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('parseTranscriptText extracts spawnedChildren, inferredParentId, and turn duration/tokensPerSec without counting user think time', () => {
+  const parentId = '11111111-1111-4111-8111-111111111111';
+  const childId = '22222222-2222-4222-8222-222222222222';
+
+  const parentLines = [
+    JSON.stringify({
+      step_index: 0,
+      type: 'USER_INPUT',
+      created_at: '2026-12-10T08:00:00.000Z',
+      content: 'Run research subagent',
+    }),
+    JSON.stringify({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-10T08:00:01.000Z',
+      model: 'gemini-4-pro',
+      input_tokens: 1000,
+      cache_read_tokens: 0,
+      output_tokens: 200,
+      tool_calls: [{ name: 'invoke_subagent', args: { Role: '"Code Researcher"', TypeName: '"research"' } }],
+    }),
+    JSON.stringify({
+      step_index: 2,
+      type: 'GENERIC',
+      created_at: '2026-12-10T08:00:05.000Z',
+      content: `Created the following subagent:\n{\n  "conversationId": "${childId}",\n  "logAbsoluteUri": "file:///tmp/transcript.jsonl"\n}`,
+    }),
+    JSON.stringify({
+      step_index: 3,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-10T08:00:06.000Z',
+      model: 'gemini-4-pro',
+      input_tokens: 500,
+      cache_read_tokens: 0,
+      output_tokens: 100,
+      tool_calls: [],
+    }),
+    // User replies 60s later — must NOT be counted as model generation duration for step 3
+    JSON.stringify({
+      step_index: 4,
+      type: 'USER_INPUT',
+      created_at: '2026-12-10T08:01:06.000Z',
+      content: 'Thanks',
+    }),
+  ].join('\n');
+
+  const parentParsed = parseTranscriptText(parentLines, parentId);
+  assert.equal(parentParsed.spawnedChildren.length, 1);
+  assert.deepEqual(parentParsed.spawnedChildren[0], {
+    conversationId: childId,
+    role: 'Code Researcher',
+    typeName: 'research',
+  });
+  assert.equal(parentParsed.turns[0].durationMs, 4000);
+  assert.equal(parentParsed.turns[0].durationSource, 'transcript');
+  assert.equal(parentParsed.turns[0].tokensPerSec, 50);
+  assert.equal(parentParsed.turns[1].durationMs, null);
+  assert.equal(parentParsed.turns[1].tokensPerSec, null);
+
+  const childLines = [
+    JSON.stringify({
+      step_index: 0,
+      type: 'SYSTEM_MESSAGE',
+      created_at: '2026-12-10T08:00:05.200Z',
+      content: `[Message] timestamp=2026-12-10T08:00:05Z sender=${parentId} priority=MESSAGE_PRIORITY_HIGH content=Inspect module architecture\n</SYSTEM_MESSAGE>`,
+    }),
+    JSON.stringify({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-10T08:00:06.000Z',
+      model: 'gemini-4-flash',
+      input_tokens: 300,
+      cache_read_tokens: 0,
+      output_tokens: 150,
+      tool_calls: [],
+    }),
+  ].join('\n');
+
+  const childParsed = parseTranscriptText(childLines, childId);
+  assert.equal(childParsed.inferredParentId, parentId);
+  assert.equal(childParsed.firstPrompt, 'Inspect module architecture');
+});

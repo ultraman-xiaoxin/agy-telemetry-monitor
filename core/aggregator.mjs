@@ -33,12 +33,125 @@ function quantizeLevel(value, maxVal) {
   return 4;
 }
 
+const STALE_HOOK_MS = 10 * 60 * 1000;
+
+function isLiveHookState(hookState, nowMs) {
+  if (!hookState || hookState.fullyIdle !== false) return false;
+  const lastHookMs = hookState.lastTs ? Date.parse(hookState.lastTs) : NaN;
+  if (!Number.isNaN(lastHookMs) && nowMs - lastHookMs > STALE_HOOK_MS) {
+    return false;
+  }
+  return true;
+}
+
 function deriveStatus(parsed, hookState, remoteMeta, nowMs) {
   if (remoteMeta?.runState === 'RUN_STATE_RUNNING') return 'running';
-  if (hookState && hookState.fullyIdle === false) return 'running';
+  if (isLiveHookState(hookState, nowMs)) return 'running';
   const lastMs = parsed.lastTimestamp ? Date.parse(parsed.lastTimestamp) : parsed.mtimeMs;
   if (lastMs && nowMs - lastMs < 45_000) return 'active';
   return 'idle';
+}
+
+function summarizeTurns(turns, config) {
+  let requests = 0;
+  let inputTokens = 0;
+  let outputTokens = 0;
+  let totalCostUsd = 0;
+  let measuredOutputTokens = 0;
+  let measuredDurationMs = 0;
+  let measuredCount = 0;
+  let peakTokensPerSec = null;
+  let currentTokensPerSec = null;
+
+  for (const t of turns) {
+    requests += 1;
+    inputTokens += t.effectiveInputTokens;
+    outputTokens += t.outputTokens;
+    const cost = t.cost ? t.cost.totalCost : calculateTurnCost(t, config).totalCost;
+    totalCostUsd += cost;
+    if (t.outputTokens > 0 && Number.isFinite(t.durationMs) && t.durationMs >= 200 && Number.isFinite(t.tokensPerSec) && t.tokensPerSec > 0) {
+      measuredCount += 1;
+      measuredOutputTokens += t.outputTokens;
+      measuredDurationMs += t.durationMs;
+      currentTokensPerSec = t.tokensPerSec;
+      peakTokensPerSec = peakTokensPerSec === null ? t.tokensPerSec : Math.max(peakTokensPerSec, t.tokensPerSec);
+    }
+  }
+
+  const totalTokens = inputTokens + outputTokens;
+  const avgTokensPerSec = measuredDurationMs > 0
+    ? Math.round((measuredOutputTokens / (measuredDurationMs / 1000)) * 10) / 10
+    : null;
+
+  return {
+    requests,
+    inputTokens,
+    outputTokens,
+    totalTokens,
+    totalCostUsd,
+    measuredCount,
+    measuredOutputTokens,
+    measuredDurationMs,
+    avgTokensPerSec,
+    peakTokensPerSec,
+    currentTokensPerSec,
+  };
+}
+
+function enrichTurnsWithHooks(parsed, hookState, config) {
+  const invocations = Array.isArray(hookState?.invocations) ? hookState.invocations : [];
+  const usedIdx = new Set();
+
+  return parsed.turns.map((t) => {
+    const tMs = t.createdAt ? Date.parse(t.createdAt) : parsed.mtimeMs;
+    let durationMs = t.durationMs ?? null;
+    let durationSource = t.durationSource ?? null;
+    let tokensPerSec = t.tokensPerSec ?? null;
+
+    if (!durationMs && t.createdAt && !Number.isNaN(tMs) && invocations.length > 0) {
+      let bestIdx = -1;
+      let bestDiff = Infinity;
+      for (const preferNoTools of [true, false]) {
+        for (let i = 0; i < invocations.length; i += 1) {
+          if (usedIdx.has(i)) continue;
+          const inv = invocations[i];
+          if (preferNoTools && inv.hadTools) continue;
+          if (inv.durationMs < 200 || inv.durationMs > 600_000) continue;
+          const diff = Math.abs(inv.startMs - tMs);
+          if (diff <= 4000 && diff < bestDiff) {
+            bestDiff = diff;
+            bestIdx = i;
+          }
+        }
+        if (bestIdx !== -1) break;
+      }
+
+      if (bestIdx !== -1) {
+        usedIdx.add(bestIdx);
+        durationMs = invocations[bestIdx].durationMs;
+        durationSource = 'hook';
+        tokensPerSec = t.outputTokens > 0
+          ? Math.round((t.outputTokens / (durationMs / 1000)) * 10) / 10
+          : null;
+      }
+    }
+
+    const cost = calculateTurnCost(t, config);
+    return {
+      ...t,
+      tMs: Number.isNaN(tMs) ? 0 : (tMs || 0),
+      durationMs,
+      durationSource,
+      tokensPerSec,
+      cost,
+    };
+  });
+}
+
+function statusPriority(status) {
+  if (status === 'running') return 2;
+  if (status === 'active') return 1;
+  return 0;
 }
 
 /**
@@ -68,78 +181,263 @@ export function buildTelemetrySnapshotSync(options = {}) {
 
   const files = listTranscriptFiles(appDataDirs);
   const parsedById = new Map();
+  const fileById = new Map();
 
   for (const f of files) {
     const parsed = parseTranscriptFile(f.transcriptPath, f.conversationId);
     if (!parsed) continue;
     parsedById.set(f.conversationId, parsed);
+    fileById.set(f.conversationId, f);
+  }
+
+  // Build parent-child session relationships across ConversationService, spawnedChildren, and SYSTEM_MESSAGE
+  const parentOf = new Map();
+  const childMetaById = new Map();
+
+  const createsCycle = (childId, parentId) => {
+    let cur = parentId;
+    const seen = new Set([childId]);
+    while (cur) {
+      if (seen.has(cur)) return true;
+      seen.add(cur);
+      cur = parentOf.get(cur);
+    }
+    return false;
+  };
+
+  for (const [cid, parsed] of parsedById.entries()) {
+    for (const child of parsed.spawnedChildren || []) {
+      if (!child?.conversationId || child.conversationId === cid) continue;
+      if (!childMetaById.has(child.conversationId)) {
+        childMetaById.set(child.conversationId, {
+          role: child.role || '',
+          typeName: child.typeName || '',
+        });
+      }
+      if (!parentOf.has(child.conversationId) && parsedById.has(cid) && !createsCycle(child.conversationId, cid)) {
+        parentOf.set(child.conversationId, cid);
+      }
+    }
+  }
+
+  for (const [cid, parsed] of parsedById.entries()) {
+    const remoteParent = enricher.byId?.[cid]?.parentConversationId;
+    if (remoteParent && remoteParent !== cid && parsedById.has(remoteParent) && !createsCycle(cid, remoteParent)) {
+      parentOf.set(cid, remoteParent);
+      continue;
+    }
+    if (
+      !parentOf.has(cid) &&
+      parsed.userInputs === 0 &&
+      parsed.inferredParentId &&
+      parsed.inferredParentId !== cid &&
+      parsedById.has(parsed.inferredParentId) &&
+      !createsCycle(cid, parsed.inferredParentId)
+    ) {
+      parentOf.set(cid, parsed.inferredParentId);
+    }
+  }
+
+  const rootOf = new Map();
+  const depthOf = new Map();
+  const descendantsByRoot = new Map();
+
+  for (const cid of parsedById.keys()) {
+    let cur = cid;
+    let depth = 0;
+    const visited = new Set([cid]);
+    while (parentOf.has(cur)) {
+      const next = parentOf.get(cur);
+      if (!next || visited.has(next) || !parsedById.has(next)) break;
+      visited.add(next);
+      cur = next;
+      depth += 1;
+    }
+    rootOf.set(cid, cur);
+    depthOf.set(cid, depth);
+    if (depth > 0) {
+      if (!descendantsByRoot.has(cur)) descendantsByRoot.set(cur, []);
+      descendantsByRoot.get(cur).push({
+        id: cid,
+        parentId: parentOf.get(cid) || cur,
+        depth,
+      });
+    }
   }
 
   const requestedId = options.activeConversationId || process.env.ANTIGRAVITY_CONVERSATION_ID || '';
   const activeConversationId = (requestedId && parsedById.has(requestedId))
-    ? requestedId
-    : (files[0]?.conversationId || '');
+    ? (rootOf.get(requestedId) || requestedId)
+    : '';
 
   const scope = options.scope === 'all' ? 'all' : 'current';
   const range = ['session', '24h', '7d', '30d', 'all'].includes(options.range)
     ? options.range
     : 'session';
 
-  const conversations = [];
+  const enrichedTurnsById = new Map();
+  const ownSummaryById = new Map();
   const titleById = new Map();
+  const statusById = new Map();
+  const updatedAtById = new Map();
+  const updatedMsById = new Map();
 
   for (const f of files) {
-    const p = parsedById.get(f.conversationId);
+    const cid = f.conversationId;
+    const p = parsedById.get(cid);
     if (!p) continue;
-    const hookState = hooksData.byConversation[f.conversationId] || null;
-    const remoteMeta = enricher.byId?.[f.conversationId] || null;
-    const title = remoteMeta?.title || p.firstPrompt || `会话 ${f.conversationId.slice(0, 8)}`;
-    titleById.set(f.conversationId, title);
+    const hookState = hooksData.byConversation[cid] || null;
+    const remoteMeta = enricher.byId?.[cid] || null;
+    const childMeta = childMetaById.get(cid) || null;
+    const isSub = (depthOf.get(cid) || 0) > 0;
+    const title = remoteMeta?.title ||
+      p.firstPrompt ||
+      (isSub && childMeta?.role ? `子代理 · ${childMeta.role}` : '') ||
+      `会话 ${cid.slice(0, 8)}`;
 
-    let effectiveInput = 0;
-    let outputTokens = 0;
-    let totalCostUsd = 0;
-    for (const t of p.turns) {
-      effectiveInput += t.effectiveInputTokens;
-      outputTokens += t.outputTokens;
-      totalCostUsd += calculateTurnCost(t, config).totalCost;
+    const turns = enrichTurnsWithHooks(p, hookState, config);
+    const ownSummary = summarizeTurns(turns, config);
+    const updatedIso = p.lastTimestamp || new Date(f.mtimeMs).toISOString();
+    const updatedMs = Date.parse(updatedIso) || f.mtimeMs || 0;
+
+    enrichedTurnsById.set(cid, turns);
+    ownSummaryById.set(cid, ownSummary);
+    titleById.set(cid, title);
+    statusById.set(cid, deriveStatus(p, hookState, remoteMeta, nowMs));
+    updatedAtById.set(cid, updatedIso);
+    updatedMsById.set(cid, updatedMs);
+  }
+
+  const conversations = [];
+  for (const cid of parsedById.keys()) {
+    if ((depthOf.get(cid) || 0) !== 0) continue;
+
+    const own = ownSummaryById.get(cid);
+    const descList = descendantsByRoot.get(cid) || [];
+    let totalRequests = own.requests;
+    let totalInput = own.inputTokens;
+    let totalOutput = own.outputTokens;
+    let totalCostUsd = own.totalCostUsd;
+    let totalMeasuredOut = own.measuredOutputTokens;
+    let totalMeasuredMs = own.measuredDurationMs;
+    let childrenTokens = 0;
+    let childrenCostUsd = 0;
+    let maxUpdatedMs = updatedMsById.get(cid) || 0;
+    let maxUpdatedAt = updatedAtById.get(cid) || new Date(0).toISOString();
+    let combinedStatus = statusById.get(cid) || 'idle';
+
+    const childRows = descList.map((desc) => {
+      const cOwn = ownSummaryById.get(desc.id);
+      const cMeta = childMetaById.get(desc.id) || { role: '', typeName: '' };
+      const cStatus = statusById.get(desc.id) || 'idle';
+      const cUpdatedAt = updatedAtById.get(desc.id) || maxUpdatedAt;
+      const cUpdatedMs = updatedMsById.get(desc.id) || 0;
+
+      totalRequests += cOwn.requests;
+      totalInput += cOwn.inputTokens;
+      totalOutput += cOwn.outputTokens;
+      totalCostUsd += cOwn.totalCostUsd;
+      totalMeasuredOut += cOwn.measuredOutputTokens;
+      totalMeasuredMs += cOwn.measuredDurationMs;
+      childrenTokens += cOwn.totalTokens;
+      childrenCostUsd += cOwn.totalCostUsd;
+
+      if (cUpdatedMs > maxUpdatedMs) {
+        maxUpdatedMs = cUpdatedMs;
+        maxUpdatedAt = cUpdatedAt;
+      }
+      if (statusPriority(cStatus) > statusPriority(combinedStatus)) {
+        combinedStatus = cStatus;
+      }
+
+      return {
+        id: desc.id,
+        parentId: desc.parentId,
+        depth: desc.depth,
+        title: titleById.get(desc.id) || `子会话 ${desc.id.slice(0, 8)}`,
+        role: cMeta.role,
+        typeName: cMeta.typeName,
+        updatedAt: cUpdatedAt,
+        status: cStatus,
+        requestCount: cOwn.requests,
+        inputTokens: cOwn.inputTokens,
+        outputTokens: cOwn.outputTokens,
+        totalTokens: cOwn.totalTokens,
+        totalCostUsd: cOwn.totalCostUsd,
+        avgTokensPerSec: cOwn.avgTokensPerSec,
+        sharePct: 0,
+      };
+    });
+
+    const totalTokens = totalInput + totalOutput;
+    for (const ch of childRows) {
+      ch.sharePct = totalTokens > 0 ? Math.round((ch.totalTokens / totalTokens) * 1000) / 10 : 0;
     }
+    childRows.sort((a, b) => b.totalTokens - a.totalTokens || (Date.parse(b.updatedAt) || 0) - (Date.parse(a.updatedAt) || 0));
+
+    const avgTokensPerSec = totalMeasuredMs > 0
+      ? Math.round((totalMeasuredOut / (totalMeasuredMs / 1000)) * 10) / 10
+      : null;
 
     conversations.push({
-      id: f.conversationId,
-      title,
-      updatedAt: p.lastTimestamp || new Date(f.mtimeMs).toISOString(),
-      requestCount: p.turns.length,
-      inputTokens: effectiveInput,
-      outputTokens,
-      totalTokens: effectiveInput + outputTokens,
+      id: cid,
+      title: titleById.get(cid) || `会话 ${cid.slice(0, 8)}`,
+      updatedAt: maxUpdatedAt,
+      _updatedMs: maxUpdatedMs,
+      requestCount: totalRequests,
+      inputTokens: totalInput,
+      outputTokens: totalOutput,
+      totalTokens,
       totalCostUsd,
-      status: deriveStatus(p, hookState, remoteMeta, nowMs),
+      status: combinedStatus,
+      avgTokensPerSec,
+      own: {
+        requestCount: own.requests,
+        inputTokens: own.inputTokens,
+        outputTokens: own.outputTokens,
+        totalTokens: own.totalTokens,
+        totalCostUsd: own.totalCostUsd,
+        avgTokensPerSec: own.avgTokensPerSec,
+      },
+      childCount: childRows.length,
+      childrenTokens,
+      childrenCostUsd,
+      children: childRows,
     });
   }
+
+  conversations.sort((a, b) => b._updatedMs - a._updatedMs);
+  for (const c of conversations) delete c._updatedMs;
+
+  const resolvedActiveId = activeConversationId || conversations[0]?.id || '';
 
   const scopedIds = new Set();
   if (scope === 'all') {
     for (const id of parsedById.keys()) scopedIds.add(id);
-  } else if (activeConversationId) {
-    scopedIds.add(activeConversationId);
+  } else if (resolvedActiveId) {
+    scopedIds.add(resolvedActiveId);
+    for (const desc of descendantsByRoot.get(resolvedActiveId) || []) {
+      scopedIds.add(desc.id);
+    }
   }
 
   const cutoffMs = RANGE_MS[range] ? nowMs - RANGE_MS[range] : null;
   const scopedTurns = [];
   for (const id of scopedIds) {
-    const p = parsedById.get(id);
-    if (!p) continue;
-    for (const t of p.turns) {
-      const tMs = t.createdAt ? Date.parse(t.createdAt) : p.mtimeMs;
-      if (cutoffMs !== null && tMs && tMs < cutoffMs) continue;
-      const cost = calculateTurnCost(t, config);
+    const turns = enrichedTurnsById.get(id) || [];
+    const rootId = rootOf.get(id) || id;
+    const isSub = id !== rootId;
+    const meta = childMetaById.get(id) || null;
+    for (const t of turns) {
+      if (cutoffMs !== null && t.tMs && t.tMs < cutoffMs) continue;
       scopedTurns.push({
         conversationId: id,
         conversationTitle: titleById.get(id) || id.slice(0, 8),
-        tMs: tMs || 0,
+        rootConversationId: rootId,
+        parentConversationId: parentOf.get(id) || null,
+        isSubSession: isSub,
+        agentRole: meta?.role || '',
         ...t,
-        cost,
       });
     }
   }
@@ -226,13 +524,23 @@ export function buildTelemetrySnapshotSync(options = {}) {
   // Live AI call stream (newest first, up to 100) + live in-flight sessions from passive hooks
   const inFlight = [];
   for (const [cid, hState] of Object.entries(hooksData.byConversation)) {
-    if (hState.fullyIdle === false) {
+    if (isLiveHookState(hState, nowMs)) {
+      const rootId = rootOf.get(cid) || cid;
+      const activeInv = hState.activeInvocation || null;
+      const elapsedSec = activeInv
+        ? Math.max(0, Math.round(((nowMs - activeInv.startMs) / 1000) * 10) / 10)
+        : null;
       inFlight.push({
         conversationId: cid,
         conversationTitle: titleById.get(cid) || `会话 ${cid.slice(0, 8)}`,
+        rootConversationId: rootId,
+        isSubSession: cid !== rootId,
+        agentRole: childMetaById.get(cid)?.role || '',
         hookEventName: hState.lastEvent,
         lastTool: hState.lastTool,
         ts: hState.lastTs,
+        startedAt: activeInv?.startTs || null,
+        elapsedSec,
       });
     }
   }
@@ -244,6 +552,10 @@ export function buildTelemetrySnapshotSync(options = {}) {
       id: `${item.conversationId}:${item.stepIndex}`,
       conversationId: item.conversationId,
       conversationTitle: item.conversationTitle,
+      rootConversationId: item.rootConversationId,
+      parentConversationId: item.parentConversationId,
+      isSubSession: item.isSubSession,
+      agentRole: item.agentRole,
       stepIndex: item.stepIndex,
       createdAt: item.createdAt,
       model: item.model,
@@ -252,9 +564,158 @@ export function buildTelemetrySnapshotSync(options = {}) {
       outputTokens: item.outputTokens,
       totalTokens: item.totalTokens,
       costUsd: item.cost.totalCost,
+      durationMs: item.durationMs ?? null,
+      tokensPerSec: item.tokensPerSec ?? null,
       tools: item.toolCalls,
       status: 'done',
     }));
+
+  // Throughput (real-time & session-end average token/s)
+  const measuredTurnsList = scopedTurns.filter(
+    (item) => item.outputTokens > 0 && Number.isFinite(item.durationMs) && item.durationMs >= 200 && Number.isFinite(item.tokensPerSec) && item.tokensPerSec > 0
+  );
+  const totalOutputTokensMeasured = measuredTurnsList.reduce((acc, item) => acc + item.outputTokens, 0);
+  const totalDurationMsMeasured = measuredTurnsList.reduce((acc, item) => acc + item.durationMs, 0);
+  const totalDurationSecMeasured = Math.round((totalDurationMsMeasured / 1000) * 10) / 10;
+  const sessionAvgTokensPerSec = totalDurationMsMeasured > 0
+    ? Math.round((totalOutputTokensMeasured / (totalDurationMsMeasured / 1000)) * 10) / 10
+    : null;
+  const peakTokensPerSec = measuredTurnsList.length > 0
+    ? measuredTurnsList.reduce((mx, item) => Math.max(mx, item.tokensPerSec), 0)
+    : null;
+  const currentTokensPerSec = measuredTurnsList.length > 0
+    ? measuredTurnsList[measuredTurnsList.length - 1].tokensPerSec
+    : null;
+
+  const recentMeasured = measuredTurnsList.filter((item) => item.tMs >= fiveMinAgo);
+  const recentWindow = recentMeasured.length > 0 ? recentMeasured : measuredTurnsList.slice(-5);
+  const recentOut = recentWindow.reduce((acc, item) => acc + item.outputTokens, 0);
+  const recentMs = recentWindow.reduce((acc, item) => acc + item.durationMs, 0);
+  const recentTokensPerSec = recentMs > 0
+    ? Math.round((recentOut / (recentMs / 1000)) * 10) / 10
+    : null;
+
+  let latestActiveInv = null;
+  for (const cid of scopedIds) {
+    const hState = hooksData.byConversation[cid];
+    if (!isLiveHookState(hState, nowMs)) continue;
+    const act = hState?.activeInvocation;
+    if (act && (!latestActiveInv || act.startMs > latestActiveInv.startMs)) {
+      latestActiveInv = act;
+    }
+  }
+  const isGenerating = Boolean(latestActiveInv);
+  const liveStartedAt = latestActiveInv?.startTs || null;
+  const liveElapsedSec = latestActiveInv
+    ? Math.max(0, Math.round(((nowMs - latestActiveInv.startMs) / 1000) * 10) / 10)
+    : null;
+
+  const activeConvObj = conversations.find((c) => c.id === resolvedActiveId) || null;
+  const activeHook = resolvedActiveId ? hooksData.byConversation[resolvedActiveId] : null;
+  const sessionEnded = !isGenerating && Boolean(activeConvObj && activeConvObj.status === 'idle') && (measuredTurnsList.length > 0 || reqCount > 0);
+  const throughput = {
+    measuredTurns: measuredTurnsList.length,
+    totalOutputTokensMeasured,
+    totalDurationSecMeasured,
+    currentTokensPerSec,
+    recentTokensPerSec,
+    sessionAvgTokensPerSec,
+    peakTokensPerSec,
+    isGenerating,
+    liveStartedAt,
+    liveElapsedSec,
+    sessionEnded,
+    lastStopAt: activeHook?.lastStopTs || activeConvObj?.updatedAt || null,
+    lastTerminationReason: activeHook?.lastTerminationReason || null,
+  };
+
+  // Build range-aware activeSession breakdown for focused main session + descendants
+  let activeSession = null;
+  if (resolvedActiveId && parsedById.has(resolvedActiveId)) {
+    const filterByRange = (turns) => (cutoffMs === null
+      ? turns
+      : turns.filter((t) => !t.tMs || t.tMs >= cutoffMs));
+
+    const ownRangeTurns = filterByRange(enrichedTurnsById.get(resolvedActiveId) || []);
+    const ownSum = summarizeTurns(ownRangeTurns, config);
+    const activeDesc = descendantsByRoot.get(resolvedActiveId) || [];
+
+    let chReq = 0;
+    let chIn = 0;
+    let chOut = 0;
+    let chCost = 0;
+    const chRows = activeDesc.map((desc) => {
+      const dTurns = filterByRange(enrichedTurnsById.get(desc.id) || []);
+      const dSum = summarizeTurns(dTurns, config);
+      const cMeta = childMetaById.get(desc.id) || { role: '', typeName: '' };
+      chReq += dSum.requests;
+      chIn += dSum.inputTokens;
+      chOut += dSum.outputTokens;
+      chCost += dSum.totalCostUsd;
+      return {
+        id: desc.id,
+        parentId: desc.parentId,
+        depth: desc.depth,
+        title: titleById.get(desc.id) || `子会话 ${desc.id.slice(0, 8)}`,
+        role: cMeta.role,
+        typeName: cMeta.typeName,
+        status: statusById.get(desc.id) || 'idle',
+        updatedAt: updatedAtById.get(desc.id) || null,
+        requests: dSum.requests,
+        inputTokens: dSum.inputTokens,
+        outputTokens: dSum.outputTokens,
+        totalTokens: dSum.totalTokens,
+        costUsd: dSum.totalCostUsd,
+        avgTokensPerSec: dSum.avgTokensPerSec,
+        sharePct: 0,
+      };
+    });
+
+    const chTok = chIn + chOut;
+    const totReq = ownSum.requests + chReq;
+    const totIn = ownSum.inputTokens + chIn;
+    const totOut = ownSum.outputTokens + chOut;
+    const totTok = totIn + totOut;
+    const totCost = ownSum.totalCostUsd + chCost;
+
+    for (const ch of chRows) {
+      ch.sharePct = totTok > 0 ? Math.round((ch.totalTokens / totTok) * 1000) / 10 : 0;
+    }
+    chRows.sort((a, b) => b.totalTokens - a.totalTokens || (Date.parse(b.updatedAt || '') || 0) - (Date.parse(a.updatedAt || '') || 0));
+
+    activeSession = {
+      id: resolvedActiveId,
+      title: activeConvObj?.title || titleById.get(resolvedActiveId) || `会话 ${resolvedActiveId.slice(0, 8)}`,
+      status: activeConvObj?.status || statusById.get(resolvedActiveId) || 'idle',
+      sessionEnded,
+      own: {
+        requests: ownSum.requests,
+        inputTokens: ownSum.inputTokens,
+        outputTokens: ownSum.outputTokens,
+        totalTokens: ownSum.totalTokens,
+        costUsd: ownSum.totalCostUsd,
+        avgTokensPerSec: ownSum.avgTokensPerSec,
+        sharePct: totTok > 0 ? Math.round((ownSum.totalTokens / totTok) * 1000) / 10 : 100,
+      },
+      childrenTotal: {
+        count: chRows.length,
+        requests: chReq,
+        inputTokens: chIn,
+        outputTokens: chOut,
+        totalTokens: chTok,
+        costUsd: chCost,
+        sharePct: totTok > 0 ? Math.round((chTok / totTok) * 1000) / 10 : 0,
+      },
+      total: {
+        requests: totReq,
+        inputTokens: totIn,
+        outputTokens: totOut,
+        totalTokens: totTok,
+        costUsd: totCost,
+      },
+      children: chRows,
+    };
+  }
 
   // Global quota windows + 84-day & 7x24 heatmaps (across all discovered local transcripts)
   const fiveHourCutoff = nowMs - 5 * 60 * 60 * 1000;
@@ -398,8 +859,9 @@ export function buildTelemetrySnapshotSync(options = {}) {
   return {
     meta: {
       generatedAt: now.toISOString(),
-      activeConversationId,
+      activeConversationId: resolvedActiveId,
       conversationCount: conversations.length,
+      subSessionCount: parsedById.size - conversations.length,
       scope,
       range,
       enricherAvailable: enricher.available,
@@ -407,6 +869,7 @@ export function buildTelemetrySnapshotSync(options = {}) {
       complianceNotice: '只读本地监测 · 零客户端修改 · 费用按模型官方 API 公开定价估算（非官方账单） · 合规免 TUN 仅使用标准环境变量与启动参数',
     },
     conversations,
+    activeSession,
     kpis: {
       requests: reqCount,
       inputTokens: sumInput,
@@ -417,7 +880,10 @@ export function buildTelemetrySnapshotSync(options = {}) {
       avgCostPerCallUsd,
       activeCallCount: inFlight.length,
       recentCallCount,
+      avgTokensPerSec: throughput.sessionAvgTokensPerSec,
+      currentTokensPerSec: throughput.currentTokensPerSec,
     },
+    throughput,
     dailyTrend,
     callStream,
     inFlight,

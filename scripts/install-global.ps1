@@ -6,7 +6,12 @@ $TargetDir = Join-Path $TargetRoot 'agy-telemetry-monitor'
 
 New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null
 
-$Items = @('package.json', 'plugin.json', 'mcp_config.json', 'hooks.json', 'README.md', 'assets', 'core', 'hooks', 'mcp', 'sidecars', 'skills', 'docs', 'scripts')
+$Items = @('package.json', 'plugin.json', 'mcp_config.json', 'hooks.json', 'README.md', 'core', 'hooks', 'mcp', 'sidecars', 'skills', 'docs', 'scripts')
+
+$LegacyAssetsDir = Join-Path $TargetDir 'assets'
+if (Test-Path $LegacyAssetsDir) {
+  Remove-Item -Recurse -Force -Path $LegacyAssetsDir
+}
 foreach ($Item in $Items) {
   $Src = Join-Path $SourceDir $Item
   if (-not (Test-Path $Src)) { continue }

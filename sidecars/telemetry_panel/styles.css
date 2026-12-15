@@ -101,85 +101,96 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]):not([data-theme="paper"]) {
     color-scheme: dark;
-    /* Pure Neutral Charcoal Ladder (no blue-purple tint) */
-    --bg-canvas: #0b0b0c;
-    --bg-card: #141416;
-    --bg-inset: #1d1d20;
-    --bg-hover: #232327;
-    --border-card: rgba(255, 255, 255, 0.07);
-    --border-dashed: rgba(255, 255, 255, 0.09);
+    /* JetBrains One Dark Soft Charcoal-Gray Surface Ladder */
+    --bg-canvas: #21252b;
+    --bg-card: #282c34;
+    --bg-inset: #2c313c;
+    --bg-hover: #323842;
+    --border-card: rgba(171, 178, 191, 0.14);
+    --border-dashed: rgba(171, 178, 191, 0.18);
 
-    --ink-primary: #fafafa;
-    --ink-secondary: #a1a1aa;
-    --ink-muted: #71717a;
+    --ink-primary: #e6eaf0;
+    --ink-secondary: #abb2bf;
+    --ink-muted: #7f848e;
 
-    --brand: #7b74ff;
-    --brand-soft: color-mix(in oklab, #7b74ff 15%, #141416);
-    --brand-light: color-mix(in oklab, #7b74ff 38%, #141416);
-    --brand-mid: color-mix(in oklab, #7b74ff 68%, #141416);
+    --brand: #7e77ff;
+    --brand-soft: color-mix(in oklab, #7e77ff 16%, #282c34);
+    --brand-light: color-mix(in oklab, #7e77ff 42%, #282c34);
+    --brand-mid: color-mix(in oklab, #7e77ff 70%, #282c34);
+    --sem-amber: #e5c07b;
+    --sem-blue: #61afef;
+    --sem-indigo: #7e77ff;
+    --sem-emerald: #98c379;
+    --sem-rose: #e06c75;
 
-    --pill-good-bg: rgba(16, 185, 129, 0.12);
-    --pill-good-fg: #34d399;
-    --pill-bad-bg: rgba(239, 68, 68, 0.12);
-    --pill-bad-fg: #f87171;
-    --pill-warn-bg: rgba(245, 158, 11, 0.12);
-    --pill-warn-fg: #fbbf24;
-    --pill-brand-bg: color-mix(in oklab, var(--brand) 15%, #141416);
-    --pill-brand-fg: #a5a0ff;
+    --pill-good-bg: rgba(152, 195, 121, 0.14);
+    --pill-good-fg: #98c379;
+    --pill-bad-bg: rgba(224, 108, 117, 0.15);
+    --pill-bad-fg: #e06c75;
+    --pill-warn-bg: rgba(229, 192, 123, 0.15);
+    --pill-warn-fg: #e5c07b;
+    --pill-brand-bg: color-mix(in oklab, var(--brand) 18%, #282c34);
+    --pill-brand-fg: #b8b3ff;
 
-    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22);
 
-    /* Heatmap Spectrum (Dark Neutral Base) */
-    --heat-0: #1b1b1e;
-    --heat-1: #2b2754;
-    --heat-2: #433b8f;
-    --heat-3: #635bff;
-    --heat-4: #a5a0ff;
-    --heat-peak: #c7c4ff;
-    --heat-hover-ring: #a5a0ff;
+    /* Heatmap Spectrum (One Dark Base) */
+    --heat-0: #2f343f;
+    --heat-1: #3b3d63;
+    --heat-2: #525096;
+    --heat-3: #6e68d8;
+    --heat-4: #9d97ff;
+    --heat-peak: #c5c1ff;
+    --heat-hover-ring: #adb5ff;
 
-    --scroll-thumb: rgba(161, 161, 170, 0.24);
+    --scroll-thumb: rgba(171, 178, 191, 0.26);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg-canvas: #0b0b0c;
-  --bg-card: #141416;
-  --bg-inset: #1d1d20;
-  --bg-hover: #232327;
-  --border-card: rgba(255, 255, 255, 0.07);
-  --border-dashed: rgba(255, 255, 255, 0.09);
+  /* JetBrains One Dark Soft Charcoal-Gray Surface Ladder */
+  --bg-canvas: #21252b;
+  --bg-card: #282c34;
+  --bg-inset: #2c313c;
+  --bg-hover: #323842;
+  --border-card: rgba(171, 178, 191, 0.14);
+  --border-dashed: rgba(171, 178, 191, 0.18);
 
-  --ink-primary: #fafafa;
-  --ink-secondary: #a1a1aa;
-  --ink-muted: #71717a;
+  --ink-primary: #e6eaf0;
+  --ink-secondary: #abb2bf;
+  --ink-muted: #7f848e;
 
-  --brand: #7b74ff;
-  --brand-soft: color-mix(in oklab, #7b74ff 15%, #141416);
-  --brand-light: color-mix(in oklab, #7b74ff 38%, #141416);
-  --brand-mid: color-mix(in oklab, #7b74ff 68%, #141416);
+  --brand: #7e77ff;
+  --brand-soft: color-mix(in oklab, #7e77ff 16%, #282c34);
+  --brand-light: color-mix(in oklab, #7e77ff 42%, #282c34);
+  --brand-mid: color-mix(in oklab, #7e77ff 70%, #282c34);
+  --sem-amber: #e5c07b;
+  --sem-blue: #61afef;
+  --sem-indigo: #7e77ff;
+  --sem-emerald: #98c379;
+  --sem-rose: #e06c75;
 
-  --pill-good-bg: rgba(16, 185, 129, 0.12);
-  --pill-good-fg: #34d399;
-  --pill-bad-bg: rgba(239, 68, 68, 0.12);
-  --pill-bad-fg: #f87171;
-  --pill-warn-bg: rgba(245, 158, 11, 0.12);
-  --pill-warn-fg: #fbbf24;
-  --pill-brand-bg: color-mix(in oklab, var(--brand) 15%, #141416);
-  --pill-brand-fg: #a5a0ff;
+  --pill-good-bg: rgba(152, 195, 121, 0.14);
+  --pill-good-fg: #98c379;
+  --pill-bad-bg: rgba(224, 108, 117, 0.15);
+  --pill-bad-fg: #e06c75;
+  --pill-warn-bg: rgba(229, 192, 123, 0.15);
+  --pill-warn-fg: #e5c07b;
+  --pill-brand-bg: color-mix(in oklab, var(--brand) 18%, #282c34);
+  --pill-brand-fg: #b8b3ff;
 
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.22);
 
-  --heat-0: #1b1b1e;
-  --heat-1: #2b2754;
-  --heat-2: #433b8f;
-  --heat-3: #635bff;
-  --heat-4: #a5a0ff;
-  --heat-peak: #c7c4ff;
-  --heat-hover-ring: #a5a0ff;
+  --heat-0: #2f343f;
+  --heat-1: #3b3d63;
+  --heat-2: #525096;
+  --heat-3: #6e68d8;
+  --heat-4: #9d97ff;
+  --heat-peak: #c5c1ff;
+  --heat-hover-ring: #adb5ff;
 
-  --scroll-thumb: rgba(161, 161, 170, 0.24);
+  --scroll-thumb: rgba(171, 178, 191, 0.26);
 }
 
 /* Custom Theme Accent Derivation (Light & Dark via oklab) */
@@ -447,14 +458,7 @@ svg {
 .sidebar-brand {
   display: flex;
   align-items: center;
-  gap: 9px;
-}
-
-.brand-logo {
-  inline-size: 28px;
-  block-size: 28px;
-  border-radius: 7px;
-  flex: none;
+  gap: 8px;
 }
 
 .brand-copy {
@@ -1394,6 +1398,177 @@ svg {
   font-variant-numeric: tabular-nums;
 }
 
+.kpi-value.compact-val {
+  font-size: clamp(1rem, 0.9rem + 0.45cqi, 1.2rem);
+  letter-spacing: -0.02em;
+}
+
+.clickable-pill {
+  border: 1px solid color-mix(in oklab, var(--brand) 22%, transparent);
+  font-family: inherit;
+  cursor: pointer;
+  transition: background-color 0.15s ease, scale 0.12s ease-out;
+}
+
+.clickable-pill:hover {
+  background: color-mix(in oklab, var(--brand) 22%, var(--bg-card));
+}
+
+.clickable-pill:active {
+  scale: 0.97;
+}
+
+/* ---------- Live / Session-End Throughput Banner & Sub-Session Breakdown ---------- */
+.speed-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-card);
+  box-shadow: var(--shadow-card);
+  font-size: 0.75rem;
+  color: var(--ink-secondary);
+}
+
+.speed-banner.live {
+  background: color-mix(in oklab, var(--sem-emerald) 10%, var(--bg-card));
+  border-color: color-mix(in oklab, var(--sem-emerald) 28%, var(--border-card));
+}
+
+.speed-banner.ended {
+  background: color-mix(in oklab, var(--brand) 8%, var(--bg-card));
+  border-color: color-mix(in oklab, var(--brand) 24%, var(--border-card));
+}
+
+.speed-banner-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-primary);
+}
+
+.speed-banner-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-pulse-dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--sem-emerald);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--sem-emerald) 24%, transparent);
+  flex: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .live-pulse-dot {
+    animation: bentoPulse 1.3s ease-in-out infinite;
+  }
+}
+
+.subsession-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.subsession-row {
+  display: grid;
+  grid-template-columns: minmax(180px, 1.45fr) minmax(90px, 0.8fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 6px;
+  border-block-end: 1px dashed var(--border-dashed);
+  border-radius: 6px;
+  transition: background-color 0.14s ease;
+}
+
+.subsession-row:last-child {
+  border-block-end: none;
+}
+
+.subsession-row:hover {
+  background: var(--bg-hover);
+}
+
+@container stage (inline-size < 540px) {
+  .subsession-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .subsession-row .block-meter {
+    grid-column: 1 / -1;
+  }
+}
+
+.subsession-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+}
+
+.subsession-tree-indent {
+  padding-inline-start: 18px;
+  position: relative;
+}
+
+.subsession-tree-indent::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: 6px;
+  inset-block-start: 2px;
+  inset-block-end: 2px;
+  inline-size: 1px;
+  background: var(--border-dashed);
+}
+
+.subsession-expand-btn {
+  border: 1px solid var(--border-card);
+  background: var(--bg-inset);
+  color: var(--ink-secondary);
+  border-radius: 999px;
+  padding: 2px 8px;
+  font-family: inherit;
+  font-size: 0.65rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.subsession-expand-btn:hover {
+  background: var(--bg-hover);
+  color: var(--ink-primary);
+}
+
+.cost-sub-list {
+  display: flex;
+  flex-direction: column;
+  margin-inline-start: 28px;
+  padding-inline-start: 10px;
+  border-inline-start: 1px dashed var(--border-dashed);
+}
+
+.cost-sub-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 4px;
+  border-block-end: 1px dashed var(--border-dashed);
+  font-size: 0.71875rem;
+}
+
+.cost-sub-row:last-child {
+  border-block-end: none;
+}
+
 .kpi-foot {
   padding-block-start: 7px;
   border-block-start: 1px dashed var(--border-dashed);
@@ -1851,13 +2026,15 @@ svg {
 .heatmap-wrap,
 .matrix-wrap {
   overflow-x: auto;
-  padding-block: 2px;
+  overflow-y: hidden;
+  padding: 2px 0;
 }
 
 .overview-matrix-grid {
   display: grid;
   grid-template-columns: 30px repeat(12, minmax(18px, 1fr));
   gap: 4px;
+  padding: 5px 7px;
   min-inline-size: 320px;
   align-items: center;
 }
@@ -1899,6 +2076,7 @@ svg {
 .heatmap-grid {
   display: grid;
   gap: 4px;
+  padding: 5px 7px;
   min-inline-size: 520px;
 }
 
@@ -1907,7 +2085,7 @@ svg {
   border-radius: 4px;
   background: var(--heat-0);
   cursor: pointer;
-  transition: transform 0.14s var(--bento-ease), outline-color 0.14s ease;
+  transition: transform 0.14s var(--bento-ease), box-shadow 0.14s ease;
 }
 
 .heat-cell[data-level="0"] {
@@ -1933,8 +2111,8 @@ svg {
 }
 
 .heat-cell:hover {
-  transform: scale(1.12);
-  outline: 1.5px solid var(--heat-hover-ring);
+  transform: scale(1.06);
+  box-shadow: 0 0 0 1.5px var(--heat-hover-ring);
   position: relative;
   z-index: 2;
 }
@@ -1943,6 +2121,7 @@ svg {
   display: grid;
   grid-template-columns: 42px repeat(24, minmax(15px, 1fr));
   gap: 4px;
+  padding: 5px 7px;
   min-inline-size: 580px;
   align-items: center;
 }
@@ -1972,7 +2151,7 @@ svg {
 
 .heat-legend .heat-cell:hover {
   transform: none;
-  outline: none;
+  box-shadow: none;
 }
 
 /* ---------- Tables (Hairline & Dashed) ---------- */
