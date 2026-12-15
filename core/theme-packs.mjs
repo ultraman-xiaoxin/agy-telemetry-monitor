@@ -11,7 +11,7 @@ export const BUILTIN_DEFAULT_PACK = {
   id: 'default',
   name: 'Crisp Bento (默认)',
   description: '原版现代极简 Bento 工作台，支持浅色/暖纸/深色与自定义强调色',
-  version: '2.6.0',
+  version: '2.7.0',
   author: 'ultraman-xiaoxin',
   builtin: true,
   installed: true,

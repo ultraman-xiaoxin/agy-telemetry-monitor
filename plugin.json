@@ -1,7 +1,7 @@
 {
   "name": "agy-telemetry-monitor",
   "displayName": "AGY 监测面板",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "description": "面向 Antigravity 的合规本地只读监测与免 TUN 代理助手插件：提供 Token 消耗趋势、官方 API 定价参考估算费用、84 天活动热力图、实时 AI 调用流、本地进程监视及零客户端修改的免 TUN 代理配置启动器。",
   "suggestedPrompts": [
     "检测本地代理端口并生成免 TUN 代理启动器",

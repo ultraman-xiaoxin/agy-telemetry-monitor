@@ -10,7 +10,7 @@ import { getProxyAssistantStatus } from '../core/proxy-assistant.mjs';
 
 const SERVER_INFO = {
   name: 'agy-telemetry-monitor',
-  version: '2.6.0',
+  version: '2.7.0',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';

@@ -1,4 +1,4 @@
-# AGY 监测面板 (`agy-telemetry-monitor` v2.6.0)
+# AGY 监测面板 (`agy-telemetry-monitor` v2.7.0)
 
 **Official-compliant local read-only MCP server, telemetry monitor, and Non-TUN proxy assistant for Google Antigravity (AGY).**
 

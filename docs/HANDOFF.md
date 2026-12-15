@@ -9,11 +9,11 @@
 | 项目属性 | 当前值 |
 | :--- | :--- |
 | **项目名称** | `agy-telemetry-monitor`（展示名：**AGY 监测面板**） |
-| **当前版本** | `v2.6.0` |
+| **当前版本** | `v2.7.0` |
 | **源码仓库路径** | `E:\agy-telemetry-monitor\`（独立项目） |
 | **全局安装路径** | `C:\Users\27805\.gemini\config\plugins\agy-telemetry-monitor\` |
 | **技术栈** | Node.js >= 20 原生 ESM、零外部 npm 依赖、原生 HTML/CSS/SVG/JS（IIFE） |
-| **测试状态** | 8 个测试文件共 **23 条测试用例全部通过**（`npm test`） |
+| **测试状态** | 9 个测试文件共 **27 条测试用例全部通过**（`npm test`） |
 
 ---
 
@@ -45,6 +45,10 @@
   - 按 Notion / Things 3 纸质极简风格重构工作台：纯净 `#FFFFFF` 搭配 `#F7F7F5` 暖纸底色、零阴影（`box-shadow: none`）、`border-zinc-200/70`（`rgba(228, 228, 231, 0.7)`）发丝分割线、衬线页面标题搭配无衬线正文与 `tabular-nums` 等宽数字对比；黑白灰极简配色下仅对核心状态（免 TUN 就绪、告警、进行中）点缀低饱和度色彩。
   - 在遵循 AGY Sidecar 零依赖与禁 `type="module"` 沙盒规范的前提下，原生复现 Tailwind Zinc / shadcn/ui 控件（扁平 `.ui-switch`、骨架屏）并全量替换 Emoji 为 1.5px 描边 Lucide SVG 图标。
   - 84 天日历与 7×24 时段矩阵升级为基于 `in oklab` + `--heat-pct` 连续强度计算的**紫色渐变热力图**（配渐变图例条与浅/深色自动适配）。
+- **v2.7.0（多 Agent 子会话归属、实时/结束 `token/s` 与 One Dark 深色主题）**：
+  - 将多 Agent 代理下的多级子会话（含孙会话）Token、请求与费用自动归属至主会话，支持在总览明细与费用排行中查看子会话消耗与占比。
+  - 新增 `token/s` 实时速率统计（基于 `PreInvocation -> PostInvocation` Hook 与响应边界）及会话结束后的平均/峰值输出速率汇总。
+  - 移除插件 SVG Logo（纯排版极简侧边栏）、修复热力图最右侧单元格悬停触发底部滚动条的问题，并将深色模式优化为 **JetBrains One Dark** 柔和炭灰配色（`#21252b` / `#282c34` / `#2c313c`）。
 - **v2.6.0（Crisp Light Bento 工作台与分段微块可视化重构）**：
   - 按 `Crisp Light Bento & Segmented Data Aesthetic` 与 MailPulse 参考布局重构：`#F6F7F9` 浅灰画布、`#FFFFFF` 统一 Bento 主画板（`border-[#EAECEF]`、`0 1px 2px rgba(16,24,40,0.03)`）、`10px` 纵向间距、全面消除边框卡片嵌套（改用 `1px dashed #E5E7EB` 分割线与 `#F2F4F7` 柔和内嵌洞察条）。
   - KPI 卡片采用 `22×22px` 语义彩色图标方格（`#F59E0B`、`#3B82F6`、`#635BFF`、`#10B981`）+ 柔和趋势胶囊 + 虚线页脚；所有线性进度条统一替换为 `#635BFF` / `#ECEBFE` 离散微块分段条（`renderBlockMeter`）；总览内置 `7×2h` 靛紫渐变活跃时段矩阵、漏斗速率与内嵌分段模型占比列表。
@@ -75,7 +79,7 @@
 ```text
 E:\agy-telemetry-monitor\
 ├── .gitignore                        # 忽略 .data/, dist/, node_modules/, *.log, *.zip
-├── package.json                      # v2.6.0, npm scripts (test / preview / smoke / package)
+├── package.json                      # v2.7.0, npm scripts (test / preview / smoke / package)
 ├── plugin.json                       # AGY 官方插件清单（仅允许白名单顶级字段）
 ├── mcp_config.json                   # 注册 stdio MCP 服务 (agy-telemetry-monitor)
 ├── hooks.json                        # 被动生命周期 Hook 采集配置（无 PreToolUse）
@@ -156,10 +160,10 @@ E:\agy-telemetry-monitor\
 1. **运行测试、检查与打包**：
    ```powershell
    cd E:\agy-telemetry-monitor
-   npm test          # 23/23 用例应全部通过
+   npm test          # 27/27 用例应全部通过
    npm run smoke     # 只读扫描本机 transcript 与进程
    npm run preview   # 本地浏览器预览 http://127.0.0.1:4189/
-   npm run package   # 生成 dist\agy-telemetry-monitor-v2.6.0.zip 及 SHA-256 校验值
+   npm run package   # 生成 dist\agy-telemetry-monitor-v2.7.0.zip 及 SHA-256 校验值
    ```
 2. **同步到 AGY 全局插件并重载**：
    ```powershell

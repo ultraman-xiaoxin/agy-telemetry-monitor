@@ -64,7 +64,7 @@ test('mcp/server.mjs v2 handles initialize, tools/list, and all 5 v2 telemetry t
 
     assert.equal(responses.length, 8);
     const byId = Object.fromEntries(responses.map((r) => [r.id, r]));
-    assert.equal(byId[1].result.serverInfo.version, '2.6.0');
+    assert.equal(byId[1].result.serverInfo.version, '2.7.0');
     assert.deepEqual(
       byId[2].result.tools.map((t) => t.name),
       [

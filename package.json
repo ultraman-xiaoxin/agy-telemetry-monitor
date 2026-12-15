@@ -1,6 +1,6 @@
 {
   "name": "agy-telemetry-monitor",
-  "version": "2.6.0",
+  "version": "2.7.0",
   "type": "module",
   "description": "Official-compliant local read-only MCP server, telemetry monitor, and Non-TUN proxy assistant for Google Antigravity (AGY).",
   "main": "./mcp/server.mjs",
