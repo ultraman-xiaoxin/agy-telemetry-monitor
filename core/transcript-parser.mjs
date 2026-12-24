@@ -3,13 +3,24 @@
  * Focused strictly on Token analytics, AI call history, and quota/rate-limit signals
  * (removes overlapping AGY built-in context/cache, task-step, and subagent views).
  */
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { safeStat } from './paths.mjs';
 
 const QUOTA_RE = /RESOURCE_EXHAUSTED|quota|\b429\b|rate.?limit|MAX_TOKEN_BUDGET_EXCEEDED|MAX_INVOCATIONS|exhausted your capacity/i;
 const ERROR_RE = /Encountered error|Command exited with code (?!0\b)\d+|HTTP Error \d{3}/i;
+const FAST_GENERIC_TYPE_RE = /"type"\s*:\s*"GENERIC"/;
+const FAST_CREATED_AT_RE = /"created_at"\s*:\s*"([^"]+)"/;
+
+const TRANSCRIPT_INDEX_VERSION = 2;
+const TRANSCRIPT_INDEX_FILENAME = 'transcript_index_v1.json';
 
 const transcriptCache = new Map();
+const hydratedDataDirs = new Set();
+const persistTimers = new Map();
+let cacheMutationSeq = 0;
+const persistedSeqByDir = new Map();
 
 /**
  * Safely unwrap AGY JSON-encoded tool argument values.
@@ -131,7 +142,34 @@ export function parseTranscriptText(text, conversationId) {
 
   const lines = (text || '').split('\n');
   for (const line of lines) {
-    if (!line.trim()) continue;
+    if (!line || (line.length < 2 && !line.trim())) continue;
+
+    // Fast-path for large GENERIC tool-output lines that contain no subagent IDs or quota/error signals
+    if (
+      line.length > 256 &&
+      FAST_GENERIC_TYPE_RE.test(line.slice(0, 260)) &&
+      !line.includes('conversationId') &&
+      !line.includes('"error"') &&
+      !QUOTA_RE.test(line)
+    ) {
+      const tsMatch = FAST_CREATED_AT_RE.exec(line.slice(0, 260));
+      const fastTs = tsMatch ? tsMatch[1] : null;
+      if (fastTs) {
+        if (!firstTimestamp) firstTimestamp = fastTs;
+        lastTimestamp = fastTs;
+        if (pendingTimedTurn) {
+          const fastTsMs = Date.parse(fastTs);
+          if (!Number.isNaN(fastTsMs)) {
+            finalizeTurnTiming(pendingTimedTurn.turn, fastTsMs - pendingTimedTurn.startMs, 'transcript');
+          }
+          pendingTimedTurn = null;
+        }
+      } else {
+        pendingTimedTurn = null;
+      }
+      continue;
+    }
+
     let entry;
     try {
       entry = JSON.parse(line);
@@ -199,13 +237,19 @@ export function parseTranscriptText(text, conversationId) {
         }
       }
 
+      const cacheHitRatePct = effectiveInputTokens > 0
+        ? Math.round((cacheReadTokens / effectiveInputTokens) * 1000) / 10
+        : null;
+
       const turn = {
         stepIndex: Number(entry.step_index) || turns.length,
         createdAt: ts,
+        tMs: Number.isNaN(tsMs) ? 0 : tsMs,
         model: String(entry.model || 'unknown'),
         inputTokens,
         cacheReadTokens,
         effectiveInputTokens,
+        cacheHitRatePct,
         outputTokens,
         totalTokens,
         toolCalls,
@@ -314,12 +358,98 @@ export function parseTranscriptText(text, conversationId) {
 }
 
 /**
+ * Hydrate in-memory transcript cache from `${PLUGIN_DATA}/transcript_index_v1.json` (read-only on AGY brain).
+ * Restores previously parsed summaries in a few milliseconds on cold start.
+ * @param {string | null | undefined} dataDir
+ */
+export function hydrateTranscriptIndex(dataDir) {
+  if (!dataDir || hydratedDataDirs.has(dataDir)) return;
+  hydratedDataDirs.add(dataDir);
+
+  const indexPath = join(dataDir, TRANSCRIPT_INDEX_FILENAME);
+  if (!existsSync(indexPath)) return;
+
+  try {
+    const raw = JSON.parse(readFileSync(indexPath, 'utf-8'));
+    if (!raw || raw.version !== TRANSCRIPT_INDEX_VERSION || !raw.entries || typeof raw.entries !== 'object') {
+      return;
+    }
+    for (const [filePath, item] of Object.entries(raw.entries)) {
+      if (!item || typeof item !== 'object' || !item.parsed || !Array.isArray(item.parsed.turns)) continue;
+      if (!transcriptCache.has(filePath)) {
+        transcriptCache.set(filePath, {
+          mtimeMs: Number(item.mtimeMs) || 0,
+          size: Number(item.size) || 0,
+          parsed: item.parsed,
+        });
+      }
+    }
+    persistedSeqByDir.set(dataDir, cacheMutationSeq);
+  } catch {
+    // Ignore corrupted index cache; will rebuild cleanly on next parse
+  }
+}
+
+/**
+ * Schedule an async atomic write of the parsed transcript index inside `${PLUGIN_DATA}`
+ * without blocking synchronous Sidecar route handlers.
+ * @param {string | null | undefined} dataDir
+ * @param {Set<string>} [activePaths]
+ */
+export function schedulePersistTranscriptIndex(dataDir, activePaths) {
+  if (!dataDir) return;
+  if (persistedSeqByDir.get(dataDir) === cacheMutationSeq && !persistTimers.has(dataDir)) {
+    return;
+  }
+  if (persistTimers.has(dataDir)) return;
+
+  const snapshotSeq = cacheMutationSeq;
+  const timer = setTimeout(() => {
+    persistTimers.delete(dataDir);
+    try {
+      mkdirSync(dataDir, { recursive: true });
+      const entries = {};
+      for (const [filePath, item] of transcriptCache.entries()) {
+        if (activePaths && activePaths.size > 0 && !activePaths.has(filePath)) continue;
+        entries[filePath] = {
+          mtimeMs: item.mtimeMs,
+          size: item.size,
+          parsed: item.parsed,
+        };
+      }
+      const payload = JSON.stringify({
+        version: TRANSCRIPT_INDEX_VERSION,
+        updatedAt: new Date().toISOString(),
+        entries,
+      });
+      const indexPath = join(dataDir, TRANSCRIPT_INDEX_FILENAME);
+      const tmpPath = `${indexPath}.${process.pid}.tmp`;
+      writeFile(tmpPath, payload, 'utf-8')
+        .then(() => rename(tmpPath, indexPath))
+        .then(() => {
+          persistedSeqByDir.set(dataDir, snapshotSeq);
+        })
+        .catch(() => {});
+    } catch {
+      // Never throw from background cache persistence
+    }
+  }, 350);
+
+  if (typeof timer.unref === 'function') timer.unref();
+  persistTimers.set(dataDir, timer);
+}
+
+/**
  * Parse a transcript.jsonl file using (mtimeMs, size) caching.
+ * Accepts optional pre-fetched stat metadata to avoid redundant `statSync` calls.
  * @param {string} filePath
  * @param {string} conversationId
+ * @param {{ mtimeMs: number, size: number, isFile?: boolean } | null} [preStat]
  */
-export function parseTranscriptFile(filePath, conversationId) {
-  const st = safeStat(filePath);
+export function parseTranscriptFile(filePath, conversationId, preStat = null) {
+  const st = preStat && typeof preStat.mtimeMs === 'number' && typeof preStat.size === 'number'
+    ? { mtimeMs: preStat.mtimeMs, size: preStat.size, isFile: preStat.isFile !== false }
+    : safeStat(filePath);
   if (!st || !st.isFile) return null;
 
   const hit = transcriptCache.get(filePath);
@@ -338,12 +468,18 @@ export function parseTranscriptFile(filePath, conversationId) {
   parsed.mtimeMs = st.mtimeMs;
   parsed.size = st.size;
   transcriptCache.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, parsed });
+  cacheMutationSeq += 1;
   return parsed;
 }
 
 /**
- * Clear in-memory transcript cache (for tests).
+ * Clear in-memory transcript cache and hydration state (for tests).
  */
 export function clearTranscriptCache() {
   transcriptCache.clear();
+  hydratedDataDirs.clear();
+  persistedSeqByDir.clear();
+  for (const timer of persistTimers.values()) clearTimeout(timer);
+  persistTimers.clear();
+  cacheMutationSeq = 0;
 }

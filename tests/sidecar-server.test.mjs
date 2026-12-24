@@ -90,6 +90,8 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(html, /subsession-breakdown-card/);
     assert.match(html, /session-speed-banner/);
     assert.match(html, /kpi-speed/);
+    assert.match(html, /kpi-cache-rate/);
+    assert.match(html, /kpi-cache-meter/);
     assert.doesNotMatch(html, /\/logo\.svg/);
     assert.doesNotMatch(html, /brand-logo/);
     assert.doesNotMatch(html, /type="module"/);
@@ -122,6 +124,8 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(js, /renderOverviewHeatmap/);
     assert.match(js, /renderSubsessionBreakdown/);
     assert.match(js, /renderThroughputKpiAndBanner/);
+    assert.match(js, /renderCacheKpi/);
+    assert.match(js, /hydrateCachedSnapshot/);
     assert.match(js, /applyThemeMode/);
     assert.match(js, /applyThemeColor/);
     assert.match(js, /--heat-pct/);
@@ -143,6 +147,12 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.equal(t1.unchanged, false);
     assert.equal(t1.kpis.requests, 1);
     assert.equal(t1.kpis.totalTokens, 2100);
+    assert.equal(t1.kpis.cacheReadTokens, 1500);
+    assert.equal(t1.kpis.freshInputTokens, 500);
+    assert.equal(t1.kpis.cacheHitRatePct, 75);
+    assert.ok(t1.kpis.cacheSavedUsd > 0);
+    assert.equal(t1.cache.cacheHitRatePct, 75);
+    assert.equal(t1.cache.status, 'high');
     assert.ok(t1.throughput && typeof t1.throughput === 'object');
     assert.ok(t1.activeSession && typeof t1.activeSession === 'object');
     assert.equal(t1.processes.processCount, 1);
@@ -157,8 +167,9 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     const csvResp = await fetch(`${base}/api/export?format=csv`);
     assert.equal(csvResp.status, 200);
     const csvText = await csvResp.text();
-    assert.match(csvText, /^\uFEFF?时间,会话ID,步骤序号,模型,输入Token,输出Token,总Token/);
+    assert.match(csvText, /^\uFEFF?时间,会话ID,步骤序号,模型,输入Token,输出Token,总Token.*缓存读取Token,缓存命中率\(%\),缓存节省\(美元\)/);
     assert.match(csvText, /gemini-4-pro,2000,100,2100/);
+    assert.match(csvText, /,1500,75,/);
 
     const postCfg = await (await fetch(`${base}/api/config`, {
       method: 'POST',
@@ -262,6 +273,40 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     const statusAfterFail = await (await fetch(`${base}/api/proxy/status`)).json();
     assert.equal(statusAfterFail.enabled, false);
     assert.match(statusAfterFail.lastError, /simulated HKCU write error/);
+  } finally {
+    await app.close();
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('createTelemetrySidecar does not block startup on slow OS process probes', async () => {
+  clearTranscriptCache();
+  const root = mkdtempSync(join(tmpdir(), 'agy-sidecar-fast-'));
+  const appData = join(root, 'appData');
+  const dataDir = join(root, 'pluginData');
+  mkdirSync(join(appData, 'brain'), { recursive: true });
+
+  const start = Date.now();
+  const { app } = await createTelemetrySidecar({
+    standalone: true,
+    port: 0,
+    host: '127.0.0.1',
+    appDataDirs: [appData],
+    dataDir,
+    enrich: false,
+    proxyExecFileAsync: async () => ({ stdout: '' }),
+    processOptions: {
+      platform: 'win32',
+      execFileAsync: async () => {
+        await new Promise((r) => setTimeout(r, 800));
+        return { stdout: JSON.stringify([{ ProcessName: 'node', Id: 123, WorkingSet64: 10485760, CPU: 1.0 }]) };
+      },
+    },
+  });
+  const elapsed = Date.now() - start;
+
+  try {
+    assert.ok(elapsed < 250, `Expected non-blocking startup (<250ms), took ${elapsed}ms`);
   } finally {
     await app.close();
     rmSync(root, { recursive: true, force: true });

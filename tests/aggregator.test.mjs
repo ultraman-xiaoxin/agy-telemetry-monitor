@@ -73,6 +73,17 @@ test('buildTelemetrySnapshot builds v2 metrics without removed AGY built-in pane
 
     assert.equal(snap.kpis.requests, 2);
     assert.equal(snap.kpis.inputTokens, 14000);
+    assert.equal(snap.kpis.freshInputTokens, 5000);
+    assert.equal(snap.kpis.cacheReadTokens, 9000);
+    assert.equal(snap.kpis.cacheHitRatePct, 64.3);
+    assert.ok(snap.kpis.cacheSavedUsd > 0);
+    assert.equal(snap.cache.cacheHitRatePct, 64.3);
+    assert.equal(snap.cache.hitTurns, 2);
+    assert.equal(snap.cache.totalTurns, 2);
+    assert.equal(snap.cache.turnHitRatioPct, 100);
+    assert.equal(snap.cache.status, 'medium');
+    assert.equal(snap.callStream[0].cacheHitRatePct, 75);
+    assert.equal(snap.callStream[1].cacheHitRatePct, 60);
     assert.equal(snap.kpis.outputTokens, 700);
     assert.equal(snap.kpis.totalTokens, 14700);
     assert.equal(snap.kpis.avgTokensPerCall, 7350);

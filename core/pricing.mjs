@@ -7,6 +7,10 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { safeStat } from './paths.mjs';
+
+const configCache = new Map();
+const modelSpecCache = new Map();
 
 export const OFFICIAL_MODEL_PRICING = {
   'gemini-4-hydrogen': {
@@ -242,7 +246,7 @@ function sanitizeProxyAssistant(raw, fallback = DEFAULT_CONFIG.proxyAssistant) {
 }
 
 /**
- * Load user telemetry configuration from `<dataDir>/config.json`.
+ * Load user telemetry configuration from `<dataDir>/config.json` with (mtimeMs, size) caching.
  * Ignores legacy `modelPricingOverrides` to enforce read-only official API pricing.
  * @param {string} dataDir
  */
@@ -250,7 +254,16 @@ export function loadConfig(dataDir) {
   const base = structuredClone(DEFAULT_CONFIG);
   if (!dataDir) return base;
   const configPath = join(dataDir, 'config.json');
-  if (!existsSync(configPath)) return base;
+  const st = safeStat(configPath);
+  if (!st || !st.isFile) {
+    configCache.delete(configPath);
+    return base;
+  }
+
+  const hit = configCache.get(configPath);
+  if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+    return structuredClone(hit.config);
+  }
 
   try {
     const raw = JSON.parse(readFileSync(configPath, 'utf-8'));
@@ -278,7 +291,8 @@ export function loadConfig(dataDir) {
   } catch {
     // Keep defaults on parse failure
   }
-  return base;
+  configCache.set(configPath, { mtimeMs: st.mtimeMs, size: st.size, config: base });
+  return structuredClone(base);
 }
 
 /**
@@ -325,56 +339,76 @@ export function saveConfig(dataDir, patch) {
   const tmpPath = `${configPath}.${process.pid}.tmp`;
   writeFileSync(tmpPath, JSON.stringify(next, null, 2), 'utf-8');
   renameSync(tmpPath, configPath);
+  const st = safeStat(configPath);
+  if (st && st.isFile) {
+    configCache.set(configPath, { mtimeMs: st.mtimeMs, size: st.size, config: structuredClone(next) });
+  } else {
+    configCache.delete(configPath);
+  }
   return next;
 }
 
 /**
  * Match a model ID (e.g., `gemini-4-neon-high`, `claude-opus-5.5`)
- * to official API reference pricing specs (read-only, ignores custom overrides).
+ * to official API reference pricing specs (read-only, memoized for fast aggregation).
  * @param {string} modelName
  * @param {typeof DEFAULT_CONFIG} [_config]
  */
 export function matchModelSpec(modelName, _config = DEFAULT_CONFIG) {
-  const normalized = String(modelName || '').toLowerCase().trim();
+  const rawKey = String(modelName || '');
+  const cached = modelSpecCache.get(rawKey);
+  if (cached) return cached;
+
+  const normalized = rawKey.toLowerCase().trim();
   const dashNorm = normalized.replace(/[._]/g, '-');
+  let spec = null;
 
   if (OFFICIAL_MODEL_PRICING[normalized]) {
-    return { key: normalized, ...OFFICIAL_MODEL_PRICING.default, ...OFFICIAL_MODEL_PRICING[normalized] };
+    spec = { key: normalized, ...OFFICIAL_MODEL_PRICING.default, ...OFFICIAL_MODEL_PRICING[normalized] };
   }
 
-  for (const key of Object.keys(OFFICIAL_MODEL_PRICING)) {
-    if (key === 'default') continue;
-    if (key.replace(/[._]/g, '-') === dashNorm) {
-      return { key, ...OFFICIAL_MODEL_PRICING.default, ...OFFICIAL_MODEL_PRICING[key] };
-    }
-  }
-
-  let bestKey = 'default';
-  let bestLen = 0;
-  for (const key of Object.keys(OFFICIAL_MODEL_PRICING)) {
-    if (key === 'default') continue;
-    const keyDash = key.replace(/[._]/g, '-');
-    if (
-      normalized.startsWith(key) ||
-      normalized.includes(key) ||
-      dashNorm.startsWith(keyDash) ||
-      dashNorm.includes(keyDash)
-    ) {
-      if (key.length > bestLen) {
-        bestKey = key;
-        bestLen = key.length;
+  if (!spec) {
+    for (const key of Object.keys(OFFICIAL_MODEL_PRICING)) {
+      if (key === 'default') continue;
+      if (key.replace(/[._]/g, '-') === dashNorm) {
+        spec = { key, ...OFFICIAL_MODEL_PRICING.default, ...OFFICIAL_MODEL_PRICING[key] };
+        break;
       }
     }
   }
-  return {
-    key: bestKey,
-    ...OFFICIAL_MODEL_PRICING.default,
-    ...(OFFICIAL_MODEL_PRICING[bestKey] || {}),
-  };
+
+  if (!spec) {
+    let bestKey = 'default';
+    let bestLen = 0;
+    for (const key of Object.keys(OFFICIAL_MODEL_PRICING)) {
+      if (key === 'default') continue;
+      const keyDash = key.replace(/[._]/g, '-');
+      if (
+        normalized.startsWith(key) ||
+        normalized.includes(key) ||
+        dashNorm.startsWith(keyDash) ||
+        dashNorm.includes(keyDash)
+      ) {
+        if (key.length > bestLen) {
+          bestKey = key;
+          bestLen = key.length;
+        }
+      }
+    }
+    spec = {
+      key: bestKey,
+      ...OFFICIAL_MODEL_PRICING.default,
+      ...(OFFICIAL_MODEL_PRICING[bestKey] || {}),
+    };
+  }
+
+  if (modelSpecCache.size > 512) modelSpecCache.clear();
+  modelSpecCache.set(rawKey, spec);
+  return spec;
 }
 
 /**
- * Compute USD reference cost for one planner turn based on official API pricing.
+ * Compute USD reference cost and estimated cache savings for one planner turn based on official API pricing.
  * @param {{ model?: string, inputTokens: number, cacheReadTokens?: number, outputTokens: number }} turn
  * @param {typeof DEFAULT_CONFIG} [config]
  */
@@ -386,12 +420,14 @@ export function calculateTurnCost(turn, config = DEFAULT_CONFIG) {
 
   const inputCost = (inputTokens / 1_000_000) * spec.inputPer1M;
   const cacheReadCost = (cacheReadTokens / 1_000_000) * spec.cacheReadPer1M;
+  const cacheSavedUsd = (cacheReadTokens / 1_000_000) * Math.max(0, spec.inputPer1M - spec.cacheReadPer1M);
   const outputCost = (outputTokens / 1_000_000) * spec.outputPer1M;
   const totalCost = inputCost + cacheReadCost + outputCost;
 
   return {
     inputCost,
     cacheReadCost,
+    cacheSavedUsd,
     outputCost,
     totalCost,
     modelSpec: spec,

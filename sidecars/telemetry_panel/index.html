@@ -185,7 +185,7 @@
         <div class="bento-pagehead">
           <div class="pagehead-title">
             <h1 id="page-heading" tabindex="-1">总览</h1>
-            <p id="page-subtitle" class="page-sub">当前周期 Token 消耗、调用速率与参考费用</p>
+            <p id="page-subtitle" class="page-sub">当前周期 Token 消耗、缓存命中率、调用速率与参考费用</p>
           </div>
           <div class="pagehead-actions">
             <div class="segmented" id="scope-group" role="group" aria-label="统计范围">
@@ -219,7 +219,7 @@
             <div id="session-speed-banner" class="speed-banner" hidden></div>
 
             <div class="bento-sheet">
-              <!-- Top 4-Column KPI Strip -->
+              <!-- Top 5-Column KPI Strip -->
               <div class="kpi-strip" id="kpi-grid" role="region" aria-label="核心指标">
                 <article class="kpi-cell">
                   <div class="kpi-head">
@@ -235,6 +235,27 @@
                     <div class="token-pills" id="kpi-token-pills"></div>
                   </div>
                   <div class="kpi-foot" id="kpi-tokens-sub">输入 Token + 输出 Token 累计</div>
+                </article>
+
+                <article class="kpi-cell">
+                  <div class="kpi-head">
+                    <span class="kpi-icon teal" aria-hidden="true">
+                      <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                        <ellipse cx="12" cy="5" rx="9" ry="3" />
+                        <path d="M3 5v14a9 3 0 0 0 18 0V5" />
+                        <path d="M3 12a9 3 0 0 0 18 0" />
+                      </svg>
+                    </span>
+                    <span class="kpi-label">缓存命中率</span>
+                  </div>
+                  <div class="kpi-mid">
+                    <div class="kpi-value" id="kpi-cache-rate"><span class="skeleton-line"></span></div>
+                    <div class="kpi-badge-row" id="kpi-cache-badges">
+                      <span class="kpi-pill info" id="kpi-cache-pill">等待统计</span>
+                    </div>
+                  </div>
+                  <div class="kpi-cache-meter" id="kpi-cache-meter"></div>
+                  <div class="kpi-foot" id="kpi-cache-sub">提示词缓存读取 / 总输入 Token</div>
                 </article>
 
                 <article class="kpi-cell">

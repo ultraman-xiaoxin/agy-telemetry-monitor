@@ -12,9 +12,10 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildTelemetrySnapshotSync } from '../../core/aggregator.mjs';
 import { fetchConversationMetadata } from '../../core/conversation-enricher.mjs';
-import { resolvePluginDataDir } from '../../core/paths.mjs';
+import { findAppDataDirs, listTranscriptFiles, resolvePluginDataDir, safeStat } from '../../core/paths.mjs';
 import { DEFAULT_MODEL_CATALOG, loadConfig, saveConfig } from '../../core/pricing.mjs';
 import { getProcessTelemetry, readProxyEnvDiagnostics } from '../../core/process-monitor.mjs';
+import { hydrateTranscriptIndex } from '../../core/transcript-parser.mjs';
 import {
   getInstalledThemePack,
   listThemePacks,
@@ -152,11 +153,12 @@ function csvCell(val) {
 
 function buildCsvReport(snapshot) {
   const lines = [
-    ['时间', '会话ID', '步骤序号', '模型', '输入Token', '输出Token', '总Token', '参考费用(美元)', '调用工具', '是否子会话', '耗时(秒)', '生成速率(tok/s)'].join(','),
+    ['时间', '会话ID', '步骤序号', '模型', '输入Token', '输出Token', '总Token', '参考费用(美元)', '调用工具', '是否子会话', '耗时(秒)', '生成速率(tok/s)', '缓存读取Token', '缓存命中率(%)', '缓存节省(美元)'].join(','),
   ];
   for (const c of snapshot.callStream || []) {
     const durSec = c.durationMs ? (c.durationMs / 1000).toFixed(2) : '';
     const tps = c.tokensPerSec !== null && c.tokensPerSec !== undefined ? String(c.tokensPerSec) : '';
+    const hitPct = c.cacheHitRatePct !== null && c.cacheHitRatePct !== undefined ? String(c.cacheHitRatePct) : '';
     lines.push([
       csvCell(c.createdAt || ''),
       csvCell(c.conversationId),
@@ -170,6 +172,9 @@ function buildCsvReport(snapshot) {
       csvCell(c.isSubSession ? '是' : '否'),
       csvCell(durSec),
       csvCell(tps),
+      csvCell(c.cacheReadTokens || 0),
+      csvCell(hitPct),
+      csvCell(Number(c.cacheSavedUsd || 0).toFixed(6)),
     ].join(','));
   }
   return `\uFEFF${lines.join('\n')}\n`;
@@ -282,13 +287,59 @@ export async function createTelemetrySidecar(options = {}) {
 
   let procRefreshing = false;
   let proxyRefreshing = false;
+  let proxyInitialized = false;
   let enrichRefreshing = false;
+  let processesVersion = 0;
+  let enricherVersion = 0;
+
+  const staticFileCache = new Map();
+  const readStaticCached = (filePath) => {
+    const st = safeStat(filePath);
+    if (st && st.isFile) {
+      const hit = staticFileCache.get(filePath);
+      if (hit && hit.mtimeMs === st.mtimeMs && hit.size === st.size) {
+        return hit.content;
+      }
+      const content = readFileSync(filePath, 'utf-8');
+      staticFileCache.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, content });
+      return content;
+    }
+    return readFileSync(filePath, 'utf-8');
+  };
+
+  const telemetryMemo = new Map();
+
+  const computeTelemetryFingerprint = (scope, range, activeConversationId) => {
+    const dirs = findAppDataDirs(appDataDirs);
+    const files = listTranscriptFiles(dirs);
+    let filesSig = `${files.length}`;
+    for (const f of files) {
+      filesSig += `|${f.conversationId}:${f.mtimeMs}:${f.size}`;
+    }
+    const hooksSt = safeStat(join(dataDir, 'hooks_events.jsonl'));
+    const cfgSt = safeStat(join(dataDir, 'config.json'));
+    const minuteBucket = Math.floor(Date.now() / 60_000);
+    return [
+      scope,
+      range,
+      activeConversationId,
+      filesSig,
+      hooksSt ? `${hooksSt.mtimeMs}:${hooksSt.size}` : '0',
+      cfgSt ? `${cfgSt.mtimeMs}:${cfgSt.size}` : '0',
+      processesVersion,
+      enricherVersion,
+      minuteBucket,
+    ].join('#');
+  };
 
   const refreshProcessesBg = () => {
-    if (procRefreshing) return;
+    if (procRefreshing) return Promise.resolve();
     procRefreshing = true;
-    getProcessTelemetry(processOptions)
-      .then((res) => { cachedProcesses = res; })
+    return getProcessTelemetry(processOptions)
+      .then((res) => {
+        cachedProcesses = res;
+        processesVersion += 1;
+      })
       .catch(() => {})
       .finally(() => { procRefreshing = false; });
   };
@@ -297,7 +348,10 @@ export async function createTelemetrySidecar(options = {}) {
     if (enrich === false || enrichRefreshing) return;
     enrichRefreshing = true;
     fetchConversationMetadata()
-      .then((res) => { cachedEnricher = res; })
+      .then((res) => {
+        cachedEnricher = res;
+        enricherVersion += 1;
+      })
       .catch(() => {})
       .finally(() => { enrichRefreshing = false; });
   };
@@ -305,6 +359,7 @@ export async function createTelemetrySidecar(options = {}) {
   const refreshProxyBg = () => {
     if (proxyRefreshing) return;
     proxyRefreshing = true;
+    proxyInitialized = true;
     const saved = sanitizeProxyConfig(loadConfig(dataDir).proxyAssistant);
     Promise.all([
       detectSystemProxy({ execFileAsync: proxyExecFileAsync }),
@@ -322,14 +377,19 @@ export async function createTelemetrySidecar(options = {}) {
       .finally(() => { proxyRefreshing = false; });
   };
 
-  // Seed caches immediately without blocking synchronous route handlers
-  try {
-    cachedProcesses = await getProcessTelemetry(processOptions);
-  } catch {
-    // keep initial fallback
-  }
+  // Fast cold-start: hydrate persisted transcript summary index (~2-5ms) and kick off
+  // background probes without blocking server bind on slow Windows PowerShell startup.
+  hydrateTranscriptIndex(dataDir);
+  const initialProcPromise = refreshProcessesBg();
+  await Promise.race([
+    initialProcPromise,
+    new Promise((r) => setTimeout(r, 15)),
+  ]);
   refreshEnricherBg();
-  refreshProxyBg();
+  const proxyWarmupTimer = setTimeout(() => {
+    if (!proxyInitialized) refreshProxyBg();
+  }, 180);
+  if (typeof proxyWarmupTimer.unref === 'function') proxyWarmupTimer.unref();
 
   const bgTimer = setInterval(() => {
     refreshProcessesBg();
@@ -338,7 +398,10 @@ export async function createTelemetrySidecar(options = {}) {
   if (typeof bgTimer.unref === 'function') bgTimer.unref();
 
   if (isStandalone) {
-    app.onClose = () => clearInterval(bgTimer);
+    app.onClose = () => {
+      clearTimeout(proxyWarmupTimer);
+      clearInterval(bgTimer);
+    };
   }
 
   // Register routes — EVERY handler below is 100% SYNCHRONOUS for sidecar_sdk compatibility.
@@ -352,7 +415,7 @@ export async function createTelemetrySidecar(options = {}) {
   app.page('/', (data = {}) => {
     const pack = resolvePackForRequest(data);
     const htmlPath = pack.builtin ? join(__dirname, 'index.html') : pack.entryHtml;
-    return new ResponseImpl(readFileSync(htmlPath, 'utf-8'), {
+    return new ResponseImpl(readStaticCached(htmlPath), {
       contentType: 'text/html; charset=utf-8',
       headers: { 'Cache-Control': 'no-store' },
     });
@@ -367,7 +430,7 @@ export async function createTelemetrySidecar(options = {}) {
   app.api('/styles.css', (data = {}) => {
     const pack = resolvePackForRequest(data);
     const cssPath = pack.builtin ? join(__dirname, 'styles.css') : pack.entryCss;
-    return new ResponseImpl(readFileSync(cssPath, 'utf-8'), {
+    return new ResponseImpl(readStaticCached(cssPath), {
       contentType: 'text/css; charset=utf-8',
       headers: { 'Cache-Control': 'no-store' },
     });
@@ -376,7 +439,7 @@ export async function createTelemetrySidecar(options = {}) {
   app.api('/app.js', (data = {}) => {
     const pack = resolvePackForRequest(data);
     const jsPath = pack.builtin ? join(__dirname, 'app.js') : pack.entryJs;
-    return new ResponseImpl(readFileSync(jsPath, 'utf-8'), {
+    return new ResponseImpl(readStaticCached(jsPath), {
       contentType: 'application/javascript; charset=utf-8',
       headers: { 'Cache-Control': 'no-store' },
     });
@@ -441,6 +504,24 @@ export async function createTelemetrySidecar(options = {}) {
       ? data.range
       : 'session';
 
+    const memoKey = `${scope}|${range}|${activeConversationId}`;
+    const fingerprint = computeTelemetryFingerprint(scope, range, activeConversationId);
+    const cached = telemetryMemo.get(memoKey);
+    if (cached && cached.fingerprint === fingerprint && !cached.hasInFlight) {
+      if (data.etag && data.etag === cached.etag) {
+        return {
+          unchanged: true,
+          etag: cached.etag,
+          generatedAt: new Date().toISOString(),
+        };
+      }
+      return {
+        unchanged: false,
+        etag: cached.etag,
+        ...cached.snapshot,
+      };
+    }
+
     const snapshot = buildTelemetrySnapshotSync({
       appDataDirs,
       dataDir,
@@ -469,6 +550,17 @@ export async function createTelemetrySidecar(options = {}) {
       .update(JSON.stringify(hashPayload))
       .digest('hex')
       .slice(0, 24);
+
+    if (telemetryMemo.size > 16) {
+      const oldest = telemetryMemo.keys().next().value;
+      telemetryMemo.delete(oldest);
+    }
+    telemetryMemo.set(memoKey, {
+      fingerprint,
+      etag,
+      snapshot,
+      hasInFlight: Boolean(snapshot.inFlight && snapshot.inFlight.length > 0),
+    });
 
     if (data.etag && data.etag === etag) {
       return {
@@ -542,7 +634,7 @@ export async function createTelemetrySidecar(options = {}) {
   }, 'POST');
 
   app.api('/api/proxy/status', (data = {}) => {
-    if (data.refresh === '1' || data.refresh === 'true') {
+    if (!proxyInitialized || data.refresh === '1' || data.refresh === 'true') {
       refreshProxyBg();
     }
     return buildProxyStatusSync(dataDir, cachedProxy);

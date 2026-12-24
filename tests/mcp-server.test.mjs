@@ -64,7 +64,7 @@ test('mcp/server.mjs v2 handles initialize, tools/list, and all 5 v2 telemetry t
 
     assert.equal(responses.length, 8);
     const byId = Object.fromEntries(responses.map((r) => [r.id, r]));
-    assert.equal(byId[1].result.serverInfo.version, '2.7.0');
+    assert.equal(byId[1].result.serverInfo.version, '2.8.0');
     assert.deepEqual(
       byId[2].result.tools.map((t) => t.name),
       [
@@ -77,10 +77,14 @@ test('mcp/server.mjs v2 handles initialize, tools/list, and all 5 v2 telemetry t
       ]
     );
     assert.equal(byId[3].result.structuredContent.kpis.requests, 1);
+    assert.equal(byId[3].result.structuredContent.cache.cacheHitRatePct, 80);
+    assert.match(byId[3].result.content[0].text, /80%/);
     assert.equal(byId[4].result.structuredContent.calls.length, 1);
     assert.ok(byId[5].result.structuredContent.self.pid > 0);
     assert.equal(byId[6].result.structuredContent.daily.length, 84);
     assert.equal(byId[7].result.structuredContent.currency, 'CNY');
+    assert.equal(byId[7].result.structuredContent.cache.cacheHitRatePct, 80);
+    assert.match(byId[7].result.content[0].text, /缓存命中/);
     assert.ok(byId[8].result.structuredContent.checks.loopbackSafe);
   } finally {
     rmSync(root, { recursive: true, force: true });

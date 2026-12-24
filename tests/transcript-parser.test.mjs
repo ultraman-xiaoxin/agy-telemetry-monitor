@@ -1,9 +1,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { clearTranscriptCache, parseArgValue, parseTranscriptFile, parseTranscriptText } from '../core/transcript-parser.mjs';
+import {
+  clearTranscriptCache,
+  hydrateTranscriptIndex,
+  parseArgValue,
+  parseTranscriptFile,
+  parseTranscriptText,
+  schedulePersistTranscriptIndex,
+} from '../core/transcript-parser.mjs';
 
 test('parseArgValue unwraps JSON-encoded strings safely', () => {
   assert.equal(parseArgValue('"Running check"'), 'Running check');
@@ -49,6 +56,7 @@ test('parseTranscriptText extracts effective tokens, tool calls, and real vs fal
   assert.equal(parsed.firstPrompt, '统计本地 Token 与进程');
   assert.equal(parsed.turns.length, 1);
   assert.equal(parsed.turns[0].effectiveInputTokens, 10000);
+  assert.equal(parsed.turns[0].cacheHitRatePct, 80);
   assert.equal(parsed.turns[0].totalTokens, 10400);
   assert.equal(parsed.turns[0].toolCalls[0].name, 'run_command');
   assert.equal(parsed.turns[0].toolCalls[0].summary, 'Run tests');
@@ -160,4 +168,55 @@ test('parseTranscriptText extracts spawnedChildren, inferredParentId, and turn d
   const childParsed = parseTranscriptText(childLines, childId);
   assert.equal(childParsed.inferredParentId, parentId);
   assert.equal(childParsed.firstPrompt, 'Inspect module architecture');
+});
+
+test('parseTranscriptText fast-paths large GENERIC outputs and persists/hydrates disk index safely', async () => {
+  clearTranscriptCache();
+  const root = mkdtempSync(join(tmpdir(), 'agy-tp-idx-'));
+  try {
+    const file = join(root, 'transcript.jsonl');
+    const dataDir = join(root, 'pluginData');
+    const bigPayload = 'x'.repeat(2048);
+    writeFileSync(file, [
+      JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-10T09:00:00.000Z', content: 'Fast path check' }),
+      JSON.stringify({
+        step_index: 1,
+        type: 'PLANNER_RESPONSE',
+        created_at: '2026-12-10T09:00:01.000Z',
+        model: 'gemini-4-neon-high',
+        input_tokens: 1000,
+        cache_read_tokens: 9000,
+        output_tokens: 300,
+        tool_calls: [{ name: 'read_file', args: { Path: '"big.txt"' } }],
+      }),
+      JSON.stringify({
+        step_index: 2,
+        type: 'GENERIC',
+        created_at: '2026-12-10T09:00:04.000Z',
+        content: `Showing lines 1-500: ${bigPayload}`,
+      }),
+    ].join('\n'));
+
+    const p1 = parseTranscriptFile(file, 'conv-fast');
+    assert.equal(p1.turns.length, 1);
+    assert.equal(p1.turns[0].cacheHitRatePct, 90);
+    assert.equal(p1.turns[0].durationMs, 3000);
+    assert.equal(p1.turns[0].tokensPerSec, 100);
+    assert.equal(p1.lastTimestamp, '2026-12-10T09:00:04.000Z');
+
+    schedulePersistTranscriptIndex(dataDir, new Set([file]));
+    await new Promise((r) => setTimeout(r, 480));
+    const idxPath = join(dataDir, 'transcript_index_v1.json');
+    assert.equal(existsSync(idxPath), true);
+
+    // Cold-start hydration should restore cached summary immediately
+    clearTranscriptCache();
+    hydrateTranscriptIndex(dataDir);
+    const p2 = parseTranscriptFile(file, 'conv-fast');
+    assert.equal(p2.turns.length, 1);
+    assert.equal(p2.turns[0].cacheHitRatePct, 90);
+    assert.equal(p2.turns[0].tokensPerSec, 100);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });

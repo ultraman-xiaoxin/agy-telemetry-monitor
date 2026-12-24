@@ -5,7 +5,7 @@
  * built-in context/task/subagent views.
  */
 import { findAppDataDirs, listTranscriptFiles, resolvePluginDataDir } from './paths.mjs';
-import { parseTranscriptFile } from './transcript-parser.mjs';
+import { hydrateTranscriptIndex, parseTranscriptFile, schedulePersistTranscriptIndex } from './transcript-parser.mjs';
 import { calculateTurnCost, loadConfig } from './pricing.mjs';
 import { readHookEvents } from './hooks-store.mjs';
 import { fetchConversationMetadata } from './conversation-enricher.mjs';
@@ -52,11 +52,27 @@ function deriveStatus(parsed, hookState, remoteMeta, nowMs) {
   return 'idle';
 }
 
+function computeCacheHitRatePct(cacheReadTokens, effectiveInputTokens) {
+  if (!effectiveInputTokens || effectiveInputTokens <= 0) return null;
+  return Math.round((Math.max(0, cacheReadTokens) / effectiveInputTokens) * 1000) / 10;
+}
+
+function deriveCacheStatus(hitRatePct, effectiveInputTokens) {
+  if (!effectiveInputTokens || effectiveInputTokens <= 0 || hitRatePct === null) return 'none';
+  if (hitRatePct >= 70) return 'high';
+  if (hitRatePct >= 30) return 'medium';
+  return 'low';
+}
+
 function summarizeTurns(turns, config) {
   let requests = 0;
   let inputTokens = 0;
+  let freshInputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheHitTurns = 0;
   let outputTokens = 0;
   let totalCostUsd = 0;
+  let cacheSavedUsd = 0;
   let measuredOutputTokens = 0;
   let measuredDurationMs = 0;
   let measuredCount = 0;
@@ -66,9 +82,13 @@ function summarizeTurns(turns, config) {
   for (const t of turns) {
     requests += 1;
     inputTokens += t.effectiveInputTokens;
+    freshInputTokens += t.inputTokens;
+    cacheReadTokens += t.cacheReadTokens;
+    if (t.cacheReadTokens > 0) cacheHitTurns += 1;
     outputTokens += t.outputTokens;
-    const cost = t.cost ? t.cost.totalCost : calculateTurnCost(t, config).totalCost;
-    totalCostUsd += cost;
+    const costObj = t.cost || calculateTurnCost(t, config);
+    totalCostUsd += costObj.totalCost;
+    cacheSavedUsd += costObj.cacheSavedUsd || 0;
     if (t.outputTokens > 0 && Number.isFinite(t.durationMs) && t.durationMs >= 200 && Number.isFinite(t.tokensPerSec) && t.tokensPerSec > 0) {
       measuredCount += 1;
       measuredOutputTokens += t.outputTokens;
@@ -79,6 +99,7 @@ function summarizeTurns(turns, config) {
   }
 
   const totalTokens = inputTokens + outputTokens;
+  const cacheHitRatePct = computeCacheHitRatePct(cacheReadTokens, inputTokens);
   const avgTokensPerSec = measuredDurationMs > 0
     ? Math.round((measuredOutputTokens / (measuredDurationMs / 1000)) * 10) / 10
     : null;
@@ -86,9 +107,14 @@ function summarizeTurns(turns, config) {
   return {
     requests,
     inputTokens,
+    freshInputTokens,
+    cacheReadTokens,
+    cacheHitTurns,
+    cacheHitRatePct,
     outputTokens,
     totalTokens,
     totalCostUsd,
+    cacheSavedUsd,
     measuredCount,
     measuredOutputTokens,
     measuredDurationMs,
@@ -103,7 +129,9 @@ function enrichTurnsWithHooks(parsed, hookState, config) {
   const usedIdx = new Set();
 
   return parsed.turns.map((t) => {
-    const tMs = t.createdAt ? Date.parse(t.createdAt) : parsed.mtimeMs;
+    const tMs = (typeof t.tMs === 'number' && t.tMs > 0)
+      ? t.tMs
+      : (t.createdAt ? Date.parse(t.createdAt) : parsed.mtimeMs);
     let durationMs = t.durationMs ?? null;
     let durationSource = t.durationSource ?? null;
     let tokensPerSec = t.tokensPerSec ?? null;
@@ -137,9 +165,13 @@ function enrichTurnsWithHooks(parsed, hookState, config) {
     }
 
     const cost = calculateTurnCost(t, config);
+    const cacheHitRatePct = t.cacheHitRatePct !== undefined
+      ? t.cacheHitRatePct
+      : computeCacheHitRatePct(t.cacheReadTokens, t.effectiveInputTokens);
     return {
       ...t,
       tMs: Number.isNaN(tMs) ? 0 : (tMs || 0),
+      cacheHitRatePct,
       durationMs,
       durationSource,
       tokensPerSec,
@@ -179,16 +211,24 @@ export function buildTelemetrySnapshotSync(options = {}) {
   const enricher = options.enricher || { available: false, byId: {} };
   const processes = options.processes ?? null;
 
+  hydrateTranscriptIndex(dataDir);
   const files = listTranscriptFiles(appDataDirs);
   const parsedById = new Map();
   const fileById = new Map();
+  const activePaths = new Set();
 
   for (const f of files) {
-    const parsed = parseTranscriptFile(f.transcriptPath, f.conversationId);
+    activePaths.add(f.transcriptPath);
+    const parsed = parseTranscriptFile(f.transcriptPath, f.conversationId, {
+      mtimeMs: f.mtimeMs,
+      size: f.size,
+      isFile: true,
+    });
     if (!parsed) continue;
     parsedById.set(f.conversationId, parsed);
     fileById.set(f.conversationId, f);
   }
+  schedulePersistTranscriptIndex(dataDir, activePaths);
 
   // Build parent-child session relationships across ConversationService, spawnedChildren, and SYSTEM_MESSAGE
   const parentOf = new Map();
@@ -316,8 +356,11 @@ export function buildTelemetrySnapshotSync(options = {}) {
     const descList = descendantsByRoot.get(cid) || [];
     let totalRequests = own.requests;
     let totalInput = own.inputTokens;
+    let totalFreshInput = own.freshInputTokens;
+    let totalCacheRead = own.cacheReadTokens;
     let totalOutput = own.outputTokens;
     let totalCostUsd = own.totalCostUsd;
+    let totalCacheSavedUsd = own.cacheSavedUsd;
     let totalMeasuredOut = own.measuredOutputTokens;
     let totalMeasuredMs = own.measuredDurationMs;
     let childrenTokens = 0;
@@ -335,8 +378,11 @@ export function buildTelemetrySnapshotSync(options = {}) {
 
       totalRequests += cOwn.requests;
       totalInput += cOwn.inputTokens;
+      totalFreshInput += cOwn.freshInputTokens;
+      totalCacheRead += cOwn.cacheReadTokens;
       totalOutput += cOwn.outputTokens;
       totalCostUsd += cOwn.totalCostUsd;
+      totalCacheSavedUsd += cOwn.cacheSavedUsd;
       totalMeasuredOut += cOwn.measuredOutputTokens;
       totalMeasuredMs += cOwn.measuredDurationMs;
       childrenTokens += cOwn.totalTokens;
@@ -361,9 +407,13 @@ export function buildTelemetrySnapshotSync(options = {}) {
         status: cStatus,
         requestCount: cOwn.requests,
         inputTokens: cOwn.inputTokens,
+        freshInputTokens: cOwn.freshInputTokens,
+        cacheReadTokens: cOwn.cacheReadTokens,
+        cacheHitRatePct: cOwn.cacheHitRatePct,
         outputTokens: cOwn.outputTokens,
         totalTokens: cOwn.totalTokens,
         totalCostUsd: cOwn.totalCostUsd,
+        cacheSavedUsd: cOwn.cacheSavedUsd,
         avgTokensPerSec: cOwn.avgTokensPerSec,
         sharePct: 0,
       };
@@ -386,17 +436,25 @@ export function buildTelemetrySnapshotSync(options = {}) {
       _updatedMs: maxUpdatedMs,
       requestCount: totalRequests,
       inputTokens: totalInput,
+      freshInputTokens: totalFreshInput,
+      cacheReadTokens: totalCacheRead,
+      cacheHitRatePct: computeCacheHitRatePct(totalCacheRead, totalInput),
       outputTokens: totalOutput,
       totalTokens,
       totalCostUsd,
+      cacheSavedUsd: totalCacheSavedUsd,
       status: combinedStatus,
       avgTokensPerSec,
       own: {
         requestCount: own.requests,
         inputTokens: own.inputTokens,
+        freshInputTokens: own.freshInputTokens,
+        cacheReadTokens: own.cacheReadTokens,
+        cacheHitRatePct: own.cacheHitRatePct,
         outputTokens: own.outputTokens,
         totalTokens: own.totalTokens,
         totalCostUsd: own.totalCostUsd,
+        cacheSavedUsd: own.cacheSavedUsd,
         avgTokensPerSec: own.avgTokensPerSec,
       },
       childCount: childRows.length,
@@ -445,8 +503,12 @@ export function buildTelemetrySnapshotSync(options = {}) {
 
   let reqCount = 0;
   let sumInput = 0;
+  let sumFreshInput = 0;
+  let sumCacheRead = 0;
+  let cacheHitTurns = 0;
   let sumOutput = 0;
   let sumCostUsd = 0;
+  let sumCacheSavedUsd = 0;
   let recentCallCount = 0;
   const fiveMinAgo = nowMs - 5 * 60 * 1000;
   const modelMap = new Map();
@@ -454,8 +516,12 @@ export function buildTelemetrySnapshotSync(options = {}) {
   for (const item of scopedTurns) {
     reqCount += 1;
     sumInput += item.effectiveInputTokens;
+    sumFreshInput += item.inputTokens;
+    sumCacheRead += item.cacheReadTokens;
+    if (item.cacheReadTokens > 0) cacheHitTurns += 1;
     sumOutput += item.outputTokens;
     sumCostUsd += item.cost.totalCost;
+    sumCacheSavedUsd += item.cost.cacheSavedUsd || 0;
     if (item.tMs >= fiveMinAgo) recentCallCount += 1;
 
     const mKey = item.model || 'unknown';
@@ -472,26 +538,46 @@ export function buildTelemetrySnapshotSync(options = {}) {
         },
         requests: 0,
         inputTokens: 0,
+        freshInputTokens: 0,
+        cacheReadTokens: 0,
         outputTokens: 0,
         totalTokens: 0,
         costUsd: 0,
+        cacheSavedUsd: 0,
       });
     }
     const m = modelMap.get(mKey);
     m.requests += 1;
     m.inputTokens += item.effectiveInputTokens;
+    m.freshInputTokens += item.inputTokens;
+    m.cacheReadTokens += item.cacheReadTokens;
     m.outputTokens += item.outputTokens;
     m.totalTokens += item.totalTokens;
     m.costUsd += item.cost.totalCost;
+    m.cacheSavedUsd += item.cost.cacheSavedUsd || 0;
   }
 
   const totalTokens = sumInput + sumOutput;
   const avgTokensPerCall = reqCount > 0 ? Math.round(totalTokens / reqCount) : 0;
   const avgCostPerCallUsd = reqCount > 0 ? sumCostUsd / reqCount : 0;
+  const cacheHitRatePct = computeCacheHitRatePct(sumCacheRead, sumInput);
+  const turnHitRatioPct = reqCount > 0 ? Math.round((cacheHitTurns / reqCount) * 1000) / 10 : null;
+  const cacheSummary = {
+    cacheReadTokens: sumCacheRead,
+    freshInputTokens: sumFreshInput,
+    effectiveInputTokens: sumInput,
+    cacheHitRatePct,
+    hitTurns: cacheHitTurns,
+    totalTurns: reqCount,
+    turnHitRatioPct,
+    cacheSavedUsd: sumCacheSavedUsd,
+    status: deriveCacheStatus(cacheHitRatePct, sumInput),
+  };
 
   const models = [...modelMap.values()]
     .map((m) => ({
       ...m,
+      cacheHitRatePct: computeCacheHitRatePct(m.cacheReadTokens, m.inputTokens),
       sharePct: totalTokens > 0 ? (m.totalTokens / totalTokens) * 100 : 0,
     }))
     .sort((a, b) => b.totalTokens - a.totalTokens);
@@ -504,7 +590,18 @@ export function buildTelemetrySnapshotSync(options = {}) {
   for (let i = trendDays - 1; i >= 0; i -= 1) {
     const d = new Date(todayMidnight.getTime() - i * 86_400_000);
     const key = toLocalDateKey(d);
-    const row = { date: key, requests: 0, inputTokens: 0, outputTokens: 0, totalTokens: 0, costUsd: 0 };
+    const row = {
+      date: key,
+      requests: 0,
+      inputTokens: 0,
+      freshInputTokens: 0,
+      cacheReadTokens: 0,
+      cacheHitRatePct: null,
+      outputTokens: 0,
+      totalTokens: 0,
+      costUsd: 0,
+      cacheSavedUsd: 0,
+    };
     trendBuckets.set(key, row);
     dailyTrend.push(row);
   }
@@ -515,10 +612,16 @@ export function buildTelemetrySnapshotSync(options = {}) {
     if (bucket) {
       bucket.requests += 1;
       bucket.inputTokens += item.effectiveInputTokens;
+      bucket.freshInputTokens += item.inputTokens;
+      bucket.cacheReadTokens += item.cacheReadTokens;
       bucket.outputTokens += item.outputTokens;
       bucket.totalTokens += item.totalTokens;
       bucket.costUsd += item.cost.totalCost;
+      bucket.cacheSavedUsd += item.cost.cacheSavedUsd || 0;
     }
+  }
+  for (const row of dailyTrend) {
+    row.cacheHitRatePct = computeCacheHitRatePct(row.cacheReadTokens, row.inputTokens);
   }
 
   // Live AI call stream (newest first, up to 100) + live in-flight sessions from passive hooks
@@ -561,9 +664,13 @@ export function buildTelemetrySnapshotSync(options = {}) {
       model: item.model,
       modelLabel: item.cost.modelSpec.label,
       inputTokens: item.effectiveInputTokens,
+      freshInputTokens: item.inputTokens,
+      cacheReadTokens: item.cacheReadTokens,
+      cacheHitRatePct: item.cacheHitRatePct,
       outputTokens: item.outputTokens,
       totalTokens: item.totalTokens,
       costUsd: item.cost.totalCost,
+      cacheSavedUsd: item.cost.cacheSavedUsd || 0,
       durationMs: item.durationMs ?? null,
       tokensPerSec: item.tokensPerSec ?? null,
       tools: item.toolCalls,
@@ -642,16 +749,22 @@ export function buildTelemetrySnapshotSync(options = {}) {
 
     let chReq = 0;
     let chIn = 0;
+    let chFreshIn = 0;
+    let chCacheRead = 0;
     let chOut = 0;
     let chCost = 0;
+    let chSaved = 0;
     const chRows = activeDesc.map((desc) => {
       const dTurns = filterByRange(enrichedTurnsById.get(desc.id) || []);
       const dSum = summarizeTurns(dTurns, config);
       const cMeta = childMetaById.get(desc.id) || { role: '', typeName: '' };
       chReq += dSum.requests;
       chIn += dSum.inputTokens;
+      chFreshIn += dSum.freshInputTokens;
+      chCacheRead += dSum.cacheReadTokens;
       chOut += dSum.outputTokens;
       chCost += dSum.totalCostUsd;
+      chSaved += dSum.cacheSavedUsd;
       return {
         id: desc.id,
         parentId: desc.parentId,
@@ -663,9 +776,13 @@ export function buildTelemetrySnapshotSync(options = {}) {
         updatedAt: updatedAtById.get(desc.id) || null,
         requests: dSum.requests,
         inputTokens: dSum.inputTokens,
+        freshInputTokens: dSum.freshInputTokens,
+        cacheReadTokens: dSum.cacheReadTokens,
+        cacheHitRatePct: dSum.cacheHitRatePct,
         outputTokens: dSum.outputTokens,
         totalTokens: dSum.totalTokens,
         costUsd: dSum.totalCostUsd,
+        cacheSavedUsd: dSum.cacheSavedUsd,
         avgTokensPerSec: dSum.avgTokensPerSec,
         sharePct: 0,
       };
@@ -674,9 +791,12 @@ export function buildTelemetrySnapshotSync(options = {}) {
     const chTok = chIn + chOut;
     const totReq = ownSum.requests + chReq;
     const totIn = ownSum.inputTokens + chIn;
+    const totFreshIn = ownSum.freshInputTokens + chFreshIn;
+    const totCacheRead = ownSum.cacheReadTokens + chCacheRead;
     const totOut = ownSum.outputTokens + chOut;
     const totTok = totIn + totOut;
     const totCost = ownSum.totalCostUsd + chCost;
+    const totSaved = ownSum.cacheSavedUsd + chSaved;
 
     for (const ch of chRows) {
       ch.sharePct = totTok > 0 ? Math.round((ch.totalTokens / totTok) * 1000) / 10 : 0;
@@ -691,9 +811,13 @@ export function buildTelemetrySnapshotSync(options = {}) {
       own: {
         requests: ownSum.requests,
         inputTokens: ownSum.inputTokens,
+        freshInputTokens: ownSum.freshInputTokens,
+        cacheReadTokens: ownSum.cacheReadTokens,
+        cacheHitRatePct: ownSum.cacheHitRatePct,
         outputTokens: ownSum.outputTokens,
         totalTokens: ownSum.totalTokens,
         costUsd: ownSum.totalCostUsd,
+        cacheSavedUsd: ownSum.cacheSavedUsd,
         avgTokensPerSec: ownSum.avgTokensPerSec,
         sharePct: totTok > 0 ? Math.round((ownSum.totalTokens / totTok) * 1000) / 10 : 100,
       },
@@ -701,17 +825,25 @@ export function buildTelemetrySnapshotSync(options = {}) {
         count: chRows.length,
         requests: chReq,
         inputTokens: chIn,
+        freshInputTokens: chFreshIn,
+        cacheReadTokens: chCacheRead,
+        cacheHitRatePct: computeCacheHitRatePct(chCacheRead, chIn),
         outputTokens: chOut,
         totalTokens: chTok,
         costUsd: chCost,
+        cacheSavedUsd: chSaved,
         sharePct: totTok > 0 ? Math.round((chTok / totTok) * 1000) / 10 : 0,
       },
       total: {
         requests: totReq,
         inputTokens: totIn,
+        freshInputTokens: totFreshIn,
+        cacheReadTokens: totCacheRead,
+        cacheHitRatePct: computeCacheHitRatePct(totCacheRead, totIn),
         outputTokens: totOut,
         totalTokens: totTok,
         costUsd: totCost,
+        cacheSavedUsd: totSaved,
       },
       children: chRows,
     };
@@ -756,14 +888,15 @@ export function buildTelemetrySnapshotSync(options = {}) {
 
   const rateLimitEvents = [...hooksData.quotaEvents];
 
-  for (const p of parsedById.values()) {
+  for (const [cid, p] of parsedById.entries()) {
     rateLimitEvents.push(...p.quotaEvents);
-    for (const t of p.turns) {
-      const tMs = t.createdAt ? Date.parse(t.createdAt) : p.mtimeMs;
-      if (!tMs || Number.isNaN(tMs)) continue;
+    const enrichedTurns = enrichedTurnsById.get(cid) || [];
+    for (const t of enrichedTurns) {
+      const tMs = t.tMs;
+      if (!tMs) continue;
       const d = new Date(tMs);
       const dateKey = toLocalDateKey(d);
-      const costUsd = calculateTurnCost(t, config).totalCost;
+      const costUsd = t.cost ? t.cost.totalCost : calculateTurnCost(t, config).totalCost;
 
       if (tMs >= fiveHourCutoff) fiveHourRequests += 1;
       if (dateKey === todayKey) {
@@ -873,6 +1006,10 @@ export function buildTelemetrySnapshotSync(options = {}) {
     kpis: {
       requests: reqCount,
       inputTokens: sumInput,
+      freshInputTokens: sumFreshInput,
+      cacheReadTokens: sumCacheRead,
+      cacheHitRatePct,
+      cacheSavedUsd: sumCacheSavedUsd,
       outputTokens: sumOutput,
       totalTokens,
       avgTokensPerCall,
@@ -883,6 +1020,7 @@ export function buildTelemetrySnapshotSync(options = {}) {
       avgTokensPerSec: throughput.sessionAvgTokensPerSec,
       currentTokensPerSec: throughput.currentTokensPerSec,
     },
+    cache: cacheSummary,
     throughput,
     dailyTrend,
     callStream,

@@ -1,6 +1,7 @@
 (() => {
   'use strict';
 
+  const SNAPSHOT_CACHE_KEY = 'agy_tm_snapshot_cache_v1';
   const state = {
     conversationId: window.sidecar?.conversationId || '',
     scope: 'current',
@@ -18,6 +19,7 @@
     proxyStatus: null,
     selectedScript: 'launch-agy-proxy.bat',
     activeTab: 'overview',
+    renderedTabs: new Set(),
     expandedCostConvs: new Set(),
   };
 
@@ -26,7 +28,7 @@
   const TAB_META = {
     overview: {
       title: '总览',
-      sub: '当前周期 Token 消耗、调用速率与参考费用',
+      sub: '当前周期 Token 消耗、缓存命中率、调用速率与参考费用',
     },
     monitor: {
       title: '调用与进程',
@@ -484,6 +486,10 @@
       if (crumb) crumb.textContent = meta.title;
       if (heading) heading.textContent = meta.title;
       if (sub) sub.textContent = meta.sub;
+
+      if (state.snapshot && !state.renderedTabs.has(nextTab)) {
+        renderTabContent(nextTab, state.snapshot);
+      }
     };
 
     const focusHeading = () => {
@@ -580,7 +586,10 @@
       const yOut = yIn - hOut;
       const { cx, cy } = linePts[idx];
 
-      const tip = `${d.date}<br>请求: ${fmtInt(d.requests)} 次<br>输入 Token: ${fmtInt(d.inputTokens)}<br>输出 Token: ${fmtInt(d.outputTokens)}<br>参考费用: ${fmtMoney(d.costUsd, snap)}`;
+      const cacheLine = d.cacheHitRatePct !== null && d.cacheHitRatePct !== undefined
+        ? `<br>缓存命中率: ${d.cacheHitRatePct}% (读取 ${fmtInt(d.cacheReadTokens || 0)})`
+        : '';
+      const tip = `${d.date}<br>请求: ${fmtInt(d.requests)} 次<br>输入 Token: ${fmtInt(d.inputTokens)}<br>输出 Token: ${fmtInt(d.outputTokens)}${cacheLine}<br>参考费用: ${fmtMoney(d.costUsd, snap)}`;
       return (
         `<g class="chart-bar" data-tip="${esc(tip)}">` +
         `<line class="chart-crosshair" x1="${cx.toFixed(1)}" y1="${padT}" x2="${cx.toFixed(1)}" y2="${baseLineY}" stroke="var(--ink-muted)" stroke-opacity="0.32" stroke-width="1" stroke-dasharray="2 2"/>` +
@@ -721,7 +730,11 @@
       return;
     }
     const dotClasses = ['amber', 'blue', 'indigo', 'emerald', 'rose'];
-    container.innerHTML = models.slice(0, 5).map((m, idx) => `
+    container.innerHTML = models.slice(0, 5).map((m, idx) => {
+      const hitTag = m.cacheHitRatePct !== null && m.cacheHitRatePct !== undefined
+        ? ` · 缓存 ${m.cacheHitRatePct}%`
+        : '';
+      return `
       <div class="engage-row" title="${esc(m.model)}">
         <div class="engage-left">
           <span class="engage-dot ${dotClasses[idx % dotClasses.length]}" aria-hidden="true"></span>
@@ -730,10 +743,11 @@
         ${renderBlockMeter(m.sharePct / 100, 12)}
         <div class="engage-right mono">
           <span class="engage-pct">${m.sharePct.toFixed(0)}%</span>
-          <span class="engage-meta">${fmtCompact(m.totalTokens)} · ${fmtMoney(m.costUsd, snap)}</span>
+          <span class="engage-meta">${fmtCompact(m.totalTokens)}${esc(hitTag)} · ${fmtMoney(m.costUsd, snap)}</span>
         </div>
       </div>
-    `).join('');
+    `;
+    }).join('');
   }
 
   function renderOverviewHeatmap(snap) {
@@ -819,8 +833,10 @@
     container.innerHTML = calls.slice(0, 6).map((c) => {
       const toolsStr = (c.tools || []).map((t) => t.name).join(', ');
       const tpsText = c.tokensPerSec !== null && c.tokensPerSec !== undefined ? `${c.tokensPerSec} tok/s` : '';
+      const cacheText = c.cacheHitRatePct !== null && c.cacheHitRatePct !== undefined ? `缓存 ${c.cacheHitRatePct}%` : '';
       const subTag = c.isSubSession ? `<span class="pill info">子会话</span> ` : '';
       const subParts = [fmtTime(c.createdAt)];
+      if (cacheText) subParts.push(cacheText);
       if (tpsText) subParts.push(tpsText);
       if (toolsStr) subParts.push(toolsStr);
       else subParts.push(c.conversationTitle);
@@ -866,6 +882,9 @@
     const ownTps = own.avgTokensPerSec !== null && own.avgTokensPerSec !== undefined
       ? ` · ${own.avgTokensPerSec} tok/s`
       : '';
+    const ownCache = own.cacheHitRatePct !== null && own.cacheHitRatePct !== undefined
+      ? ` · 缓存 ${own.cacheHitRatePct}%`
+      : '';
 
     const ownRow = `
       <div class="subsession-row">
@@ -873,7 +892,7 @@
           <span class="pill info">主会话</span>
           <div class="compact-text">
             <div class="compact-title">${esc(activeSess.title)}</div>
-            <div class="compact-sub mono">${fmtInt(own.requests)} 轮 · 入 ${fmtCompact(own.inputTokens)} / 出 ${fmtCompact(own.outputTokens)}${esc(ownTps)}</div>
+            <div class="compact-sub mono">${fmtInt(own.requests)} 轮 · 入 ${fmtCompact(own.inputTokens)} / 出 ${fmtCompact(own.outputTokens)}${esc(ownCache)}${esc(ownTps)}</div>
           </div>
         </div>
         ${renderBlockMeter(own.totalTokens / totalTok, 16)}
@@ -891,6 +910,9 @@
       const chTps = ch.avgTokensPerSec !== null && ch.avgTokensPerSec !== undefined
         ? ` · ${ch.avgTokensPerSec} tok/s`
         : '';
+      const chCache = ch.cacheHitRatePct !== null && ch.cacheHitRatePct !== undefined
+        ? ` · 缓存 ${ch.cacheHitRatePct}%`
+        : '';
       return `
         <div class="subsession-row">
           <div class="subsession-left${indentCls}">
@@ -898,7 +920,7 @@
             <span class="pill">${esc(roleLabel)}</span>
             <div class="compact-text">
               <div class="compact-title">${esc(ch.title)}</div>
-              <div class="compact-sub mono">${fmtInt(ch.requests)} 轮 · 入 ${fmtCompact(ch.inputTokens)} / 出 ${fmtCompact(ch.outputTokens)}${esc(chTps)}</div>
+              <div class="compact-sub mono">${fmtInt(ch.requests)} 轮 · 入 ${fmtCompact(ch.inputTokens)} / 出 ${fmtCompact(ch.outputTokens)}${esc(chCache)}${esc(chTps)}</div>
             </div>
           </div>
           ${renderBlockMeter(ch.totalTokens / totalTok, 16)}
@@ -1017,6 +1039,43 @@
     }
   }
 
+  function cachePillClass(ratePct) {
+    if (ratePct === null || ratePct === undefined) return '';
+    if (ratePct >= 70) return 'good';
+    if (ratePct >= 30) return 'warn';
+    return 'info';
+  }
+
+  function renderCacheKpi(snap) {
+    const cache = snap.cache || {};
+    const rateEl = $('#kpi-cache-rate');
+    const badgesEl = $('#kpi-cache-badges');
+    const meterEl = $('#kpi-cache-meter');
+    const subEl = $('#kpi-cache-sub');
+    if (!rateEl || !badgesEl || !subEl) return;
+
+    const ratePct = cache.cacheHitRatePct;
+    rateEl.classList.remove('compact-val');
+    if (ratePct !== null && ratePct !== undefined) {
+      rateEl.textContent = `${ratePct.toFixed(1)}%`;
+      const statusMeta = cache.status === 'high'
+        ? { cls: 'good', label: '高效复用' }
+        : (cache.status === 'medium' ? { cls: 'warn', label: '中等复用' } : { cls: 'info', label: '偏低/冷启' });
+      const savedHtml = Number(cache.cacheSavedUsd || 0) > 0
+        ? `<span class="kpi-pill good" title="按官方 API 公开单价估算的缓存节省费用">省 ${fmtMoney(cache.cacheSavedUsd, snap)}</span>`
+        : '';
+      badgesEl.innerHTML = `<span class="kpi-pill ${statusMeta.cls}">${statusMeta.label}</span>${savedHtml}`;
+      if (meterEl) meterEl.innerHTML = renderBlockMeter(ratePct / 100, 14);
+      subEl.textContent = `读 ${fmtCompact(cache.cacheReadTokens)} / 入 ${fmtCompact(cache.effectiveInputTokens)} · ${fmtInt(cache.hitTurns)}/${fmtInt(cache.totalTurns)} 轮`;
+    } else {
+      rateEl.classList.add('compact-val');
+      rateEl.textContent = '暂无样本';
+      badgesEl.innerHTML = '<span class="kpi-pill">等待输入</span>';
+      if (meterEl) meterEl.innerHTML = renderBlockMeter(0, 14);
+      subEl.textContent = '提示词缓存读取 / 总输入 Token';
+    }
+  }
+
   function renderModelsTable(container, models, snap) {
     if (!models || models.length === 0) {
       container.innerHTML = '<div class="empty-state">暂无模型消耗数据</div>';
@@ -1029,12 +1088,17 @@
             <th>模型</th>
             <th data-numeric="true">请求</th>
             <th data-numeric="true">总 Token</th>
+            <th data-numeric="true">缓存命中 / 节省</th>
             <th>官方 API 单价 ($/1M)</th>
             <th data-numeric="true">参考费用</th>
           </tr>
         </thead>
         <tbody>
-          ${models.map((m) => `
+          ${models.map((m) => {
+            const hitCell = m.cacheHitRatePct !== null && m.cacheHitRatePct !== undefined
+              ? `<span class="pill ${cachePillClass(m.cacheHitRatePct)}">${m.cacheHitRatePct.toFixed(1)}%</span><div class="hint mono nowrap">省 ${fmtMoney(m.cacheSavedUsd || 0, snap)}</div>`
+              : '<span class="hint">-</span>';
+            return `
             <tr>
               <td>
                 <strong>${esc(m.label)}</strong>
@@ -1043,10 +1107,12 @@
               </td>
               <td data-numeric="true">${fmtInt(m.requests)}</td>
               <td data-numeric="true">${fmtCompact(m.totalTokens)}</td>
+              <td data-numeric="true">${hitCell}</td>
               <td class="mono hint">入 $${Number(m.unitPricing?.inputPer1M ?? 0)} · 缓 $${Number(m.unitPricing?.cacheReadPer1M ?? 0)} · 出 $${Number(m.unitPricing?.outputPer1M ?? 0)}</td>
               <td data-numeric="true">${fmtMoney(m.costUsd, snap)}</td>
             </tr>
-          `).join('')}
+          `;
+          }).join('')}
         </tbody>
       </table>
     `;
@@ -1086,20 +1152,26 @@
 
     $('#call-stream-table').innerHTML = filtered.length
       ? `<table>
-          <thead><tr><th>时间</th><th>会话 / 步骤</th><th>模型</th><th data-numeric="true">输入</th><th data-numeric="true">输出</th><th data-numeric="true">速率</th><th data-numeric="true">参考费用</th><th>工具调用</th></tr></thead>
+          <thead><tr><th>时间</th><th>会话 / 步骤</th><th>模型</th><th data-numeric="true">输入</th><th data-numeric="true">缓存命中</th><th data-numeric="true">输出</th><th data-numeric="true">速率</th><th data-numeric="true">参考费用</th><th>工具调用</th></tr></thead>
           <tbody>
-            ${filtered.slice(0, 60).map((c) => `
+            ${filtered.slice(0, 60).map((c) => {
+              const hitHtml = c.cacheHitRatePct !== null && c.cacheHitRatePct !== undefined
+                ? `<span class="pill ${cachePillClass(c.cacheHitRatePct)}" title="缓存读取 ${fmtInt(c.cacheReadTokens || 0)} / 新输入 ${fmtInt(c.freshInputTokens || 0)}">${c.cacheHitRatePct.toFixed(1)}%</span>`
+                : '<span class="hint">-</span>';
+              return `
               <tr>
                 <td class="mono">${fmtTime(c.createdAt)}</td>
                 <td>${c.isSubSession ? `<span class="pill info">${esc(c.agentRole || '子会话')}</span> ` : ''}${esc(c.conversationTitle)} <span class="hint mono">#${c.stepIndex}</span></td>
                 <td class="mono">${esc(c.model)}</td>
                 <td data-numeric="true">${fmtCompact(c.inputTokens)}</td>
+                <td class="mono" data-numeric="true">${hitHtml}</td>
                 <td data-numeric="true">${fmtCompact(c.outputTokens)}</td>
                 <td class="mono" data-numeric="true">${c.tokensPerSec !== null && c.tokensPerSec !== undefined ? `${c.tokensPerSec} tok/s` : '-'}</td>
                 <td data-numeric="true">${fmtMoney(c.costUsd, snap)}</td>
                 <td class="mono">${esc((c.tools || []).map((t) => t.name).join(', ') || '-')}</td>
               </tr>
-            `).join('')}
+            `;
+            }).join('')}
           </tbody>
         </table>`
       : '<div class="empty-state">当前筛选条件下暂无模型调用记录</div>';
@@ -1269,13 +1341,16 @@
                 </div>
               `).join('')}</div>`
             : '';
+          const cacheNote = c.cacheHitRatePct !== null && c.cacheHitRatePct !== undefined
+            ? ` · 缓存 ${c.cacheHitRatePct}%`
+            : '';
           return `
             <div class="compact-row clickable conv-row" data-conv="${esc(c.id)}">
               <div class="compact-left">
                 <span class="compact-badge mono">${idx + 1}</span>
                 <div class="compact-text">
                   <div class="compact-title">${esc(c.title)}</div>
-                  <div class="compact-sub mono">${fmtInt(c.requestCount)} 次请求 · ${fmtCompact(c.totalTokens)} Token${esc(subSummary)}</div>
+                  <div class="compact-sub mono">${fmtInt(c.requestCount)} 次请求 · ${fmtCompact(c.totalTokens)} Token${esc(cacheNote)}${esc(subSummary)}</div>
                 </div>
               </div>
               <div class="compact-right mono">
@@ -1329,8 +1404,69 @@
       : '<div class="empty-state">未发现 429 / 配额 / 预算超限告警</div>';
   }
 
-  function renderSnapshot(snap) {
+  function renderTabContent(tabName, snap) {
+    if (!snap) return;
+    if (tabName === 'overview') {
+      renderSubsessionBreakdown(snap);
+      renderOverviewCalls($('#overview-calls-preview'), snap.callStream || [], snap);
+      renderDailyTrendChart($('#overview-trend-chart'), snap.dailyTrend, snap);
+      renderOverviewHeatmap(snap);
+      renderQuotaBars($('#overview-quota-bars'), snap.quota, snap);
+      renderOverviewModels($('#overview-models-table'), snap.models, snap);
+      state.renderedTabs.add('overview');
+    } else if (tabName === 'monitor') {
+      renderMonitorTab(snap);
+      state.renderedTabs.add('monitor');
+    } else if (tabName === 'heatmap') {
+      renderHeatmaps(snap);
+      state.renderedTabs.add('heatmap');
+    } else if (tabName === 'cost') {
+      renderCostTab(snap);
+      state.renderedTabs.add('cost');
+    }
+  }
+
+  function persistSnapshotCache(snap) {
+    try {
+      const compact = {
+        ...snap,
+        callStream: (snap.callStream || []).slice(0, 30),
+        hooksSummary: snap.hooksSummary
+          ? {
+              totalEvents: snap.hooksSummary.totalEvents,
+              activeSessions: snap.hooksSummary.activeSessions,
+              recentEvents: (snap.hooksSummary.recentEvents || []).slice(0, 8),
+            }
+          : undefined,
+      };
+      localStorage.setItem(SNAPSHOT_CACHE_KEY, JSON.stringify({
+        ts: Date.now(),
+        scope: state.scope,
+        range: state.range,
+        snapshot: compact,
+      }));
+    } catch {
+      // Ignore storage quota or iframe restrictions
+    }
+  }
+
+  function hydrateCachedSnapshot() {
+    try {
+      const raw = localStorage.getItem(SNAPSHOT_CACHE_KEY);
+      if (!raw) return;
+      const entry = JSON.parse(raw);
+      if (!entry || !entry.snapshot || !entry.snapshot.kpis || !entry.snapshot.config) return;
+      if (Date.now() - Number(entry.ts || 0) > 24 * 60 * 60 * 1000) return;
+      if (entry.scope !== state.scope || entry.range !== state.range) return;
+      renderSnapshot(entry.snapshot, { fromCache: true });
+    } catch {
+      // Ignore malformed cached snapshot
+    }
+  }
+
+  function renderSnapshot(snap, opts = {}) {
     state.snapshot = snap;
+    state.renderedTabs.clear();
     if (!state.currency) state.currency = snap.config.currency;
     if (!state.themeModeLoaded && snap.config?.themeMode) {
       applyThemeMode(snap.config.themeMode, true);
@@ -1345,12 +1481,16 @@
     const select = $('#conv-select');
     const currentVal = state.conversationId || snap.meta.activeConversationId;
     select.innerHTML = (snap.conversations || []).map((c) => {
-      const childTag = c.childCount > 0 ? ` · 含${c.childCount}子会话` : '';
-      return `<option value="${esc(c.id)}">${esc(c.title)} (${c.requestCount}轮${childTag})</option>`;
+      const childTag = c.childCount > 0 ? ` · ${c.childCount}子` : '';
+      const rawTitle = String(c.title || '');
+      const shortTitle = rawTitle.length > 22 ? `${rawTitle.slice(0, 21)}…` : rawTitle;
+      return `<option value="${esc(c.id)}" title="${esc(rawTitle)}">${esc(shortTitle)} (${c.requestCount}轮${childTag})</option>`;
     }).join('') || '<option value="">未发现本地会话</option>';
     if (currentVal) select.value = currentVal;
 
-    $('#meta-summary').textContent = `主会话 ${snap.meta.conversationCount} · ${fmtTime(snap.meta.generatedAt)}`;
+    $('#meta-summary').textContent = opts.fromCache
+      ? `主会话 ${snap.meta.conversationCount} · 同步中...`
+      : `主会话 ${snap.meta.conversationCount} · ${fmtTime(snap.meta.generatedAt)}`;
 
     const k = snap.kpis;
     const activeSess = snap.activeSession;
@@ -1370,10 +1510,14 @@
       $('#subsession-breakdown-card')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
     });
 
+    renderCacheKpi(snap);
     renderThroughputKpiAndBanner(snap);
 
     $('#kpi-cost').textContent = fmtMoney(k.totalCostUsd, snap);
-    $('#kpi-cost-sub').textContent = `均次调用约 ${fmtMoney(k.avgCostPerCallUsd, snap)}`;
+    const savedHint = Number(k.cacheSavedUsd || 0) > 0
+      ? ` · 缓存省 ${fmtMoney(k.cacheSavedUsd, snap)}`
+      : '';
+    $('#kpi-cost-sub').textContent = `均次约 ${fmtMoney(k.avgCostPerCallUsd, snap)}${savedHint}`;
     $('#kpi-cost-badge').innerHTML = `<span class="pill">官方 API 参考估算</span>`;
 
     const procCount = snap.processes?.processCount ?? 0;
@@ -1385,15 +1529,12 @@
       monitorBadge.textContent = String(procCount);
     }
 
-    renderSubsessionBreakdown(snap);
-    renderDailyTrendChart($('#overview-trend-chart'), snap.dailyTrend, snap);
-    renderOverviewHeatmap(snap);
-    renderQuotaBars($('#overview-quota-bars'), snap.quota, snap);
-    renderOverviewModels($('#overview-models-table'), snap.models, snap);
-    renderMonitorTab(snap);
-    renderHeatmaps(snap);
-    renderCostTab(snap);
+    // Render active tab immediately; other tabs render lazily on demand for fast first paint
+    renderTabContent(state.activeTab, snap);
     syncControls();
+    if (!opts.fromCache) {
+      persistSnapshotCache(snap);
+    }
   }
 
   function syncControls() {
@@ -1958,8 +2099,9 @@
 
   playIncomingSkinReveal();
   bindEvents();
-  fetchThemePacks();
+  hydrateCachedSnapshot();
   fetchTelemetry(true);
+  fetchThemePacks();
   fetchProxyStatus(true, false);
   setInterval(() => {
     if (state.polling) fetchTelemetry(false);

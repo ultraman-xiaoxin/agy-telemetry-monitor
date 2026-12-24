@@ -8,6 +8,7 @@ import { safeStat } from './paths.mjs';
 
 const MAX_HOOKS_BYTES = 5 * 1024 * 1024;
 const ROTATE_KEEP_LINES = 2000;
+const hooksReadCache = new Map();
 
 /**
  * Append one passive hook event to `<dataDir>/hooks_events.jsonl` with auto-rotation.
@@ -20,6 +21,7 @@ export function appendHookEvent(dataDir, event) {
   const filePath = join(dataDir, 'hooks_events.jsonl');
   const line = `${JSON.stringify(event)}\n`;
   appendFileSync(filePath, line, 'utf-8');
+  hooksReadCache.delete(filePath);
 
   const st = safeStat(filePath);
   if (st && st.size > MAX_HOOKS_BYTES) {
@@ -35,6 +37,7 @@ export function appendHookEvent(dataDir, event) {
 
 /**
  * Read up to `limit` recent hook events and derive per-conversation runtime status.
+ * Uses (mtimeMs, size, limit) caching to avoid redundant disk reads during polling.
  * @param {string} dataDir
  * @param {number} limit
  */
@@ -42,7 +45,16 @@ export function readHookEvents(dataDir, limit = 5000) {
   const empty = { events: [], byConversation: {}, totalEvents: 0, quotaEvents: [] };
   if (!dataDir) return empty;
   const filePath = join(dataDir, 'hooks_events.jsonl');
-  if (!existsSync(filePath)) return empty;
+  const st = safeStat(filePath);
+  if (!st || !st.isFile) {
+    hooksReadCache.delete(filePath);
+    return empty;
+  }
+
+  const cached = hooksReadCache.get(filePath);
+  if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size && cached.limit === limit) {
+    return cached.result;
+  }
 
   let lines;
   try {
@@ -163,10 +175,12 @@ export function readHookEvents(dataDir, limit = 5000) {
     }
   }
 
-  return {
+  const result = {
     events,
     byConversation,
     totalEvents: events.length,
     quotaEvents,
   };
+  hooksReadCache.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, limit, result });
+  return result;
 }

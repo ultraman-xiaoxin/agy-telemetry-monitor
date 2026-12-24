@@ -10,7 +10,7 @@ import { getProxyAssistantStatus } from '../core/proxy-assistant.mjs';
 
 const SERVER_INFO = {
   name: 'agy-telemetry-monitor',
-  version: '2.7.0',
+  version: '2.8.0',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -18,7 +18,7 @@ const PROTOCOL_VERSION = '2024-11-05';
 const TOOLS = [
   {
     name: 'agy_telemetry_summary',
-    description: '获取 AGY 会话的 Token 消耗总量、均次消耗、本地额度消耗速率预测、参考费用与实时活跃调用/进程数摘要。',
+    description: '获取 AGY 会话的 Token 消耗总量、提示词缓存命中率与节省估算、生成速率、本地额度预测、参考费用与实时活跃调用/进程数摘要。',
     inputSchema: {
       type: 'object',
       properties: {
@@ -129,10 +129,15 @@ async function handleToolCall(name, args = {}) {
     if (tp.peakTokensPerSec !== null && tp.peakTokensPerSec !== undefined) speedParts.push(`峰值 ${tp.peakTokensPerSec} tok/s`);
     const speedLine = `- **生成速率 (token/s)**: ${speedParts.length ? speedParts.join(' · ') : '暂无足够计时样本'}`;
 
+    const cache = snap.cache || {};
+    const cacheHitText = cache.cacheHitRatePct !== null && cache.cacheHitRatePct !== undefined
+      ? `${cache.cacheHitRatePct}% (命中 ${formatNumber(cache.cacheReadTokens)} / 总输入 ${formatNumber(cache.effectiveInputTokens)} · ${cache.hitTurns}/${cache.totalTurns} 轮 · 约省 ${formatMoney(cache.cacheSavedUsd || 0, cur, rate)})`
+      : '暂无足够输入样本';
     const text = [
       `### AGY 监测摘要 (${SCOPE_LABELS[snap.meta.scope] || snap.meta.scope} / ${RANGE_LABELS[snap.meta.range] || snap.meta.range})`,
       `- **焦点主会话**: \`${snap.meta.activeConversationId || '无'}\` (共扫描 ${snap.meta.conversationCount} 个主会话${snap.meta.subSessionCount > 0 ? `，含 ${snap.meta.subSessionCount} 个子会话` : ''})`,
       `- **调用次数与 Token**: ${k.requests} 次请求 · 总计 ${formatNumber(k.totalTokens)} Token (输入 ${formatNumber(k.inputTokens)} / 输出 ${formatNumber(k.outputTokens)} · 均次 ${formatNumber(k.avgTokensPerCall)})`,
+      `- **提示词缓存命中率**: ${cacheHitText}`,
       ...(childLine ? [childLine] : []),
       speedLine,
       `- **本地参考费用**: ${formatMoney(k.totalCostUsd, cur, rate)} (均次 ${formatMoney(k.avgCostPerCallUsd, cur, rate)})`,
@@ -147,6 +152,7 @@ async function handleToolCall(name, args = {}) {
       structuredContent: {
         meta: snap.meta,
         kpis: snap.kpis,
+        cache: snap.cache,
         throughput: snap.throughput,
         activeSession: snap.activeSession,
         quota: snap.quota,
@@ -173,15 +179,16 @@ async function handleToolCall(name, args = {}) {
     const rows = filtered.map((c) => {
       const subTag = c.isSubSession ? ` [子会话${c.agentRole ? `:${c.agentRole}` : ''}]` : '';
       const tps = c.tokensPerSec !== null && c.tokensPerSec !== undefined ? `${c.tokensPerSec} tok/s` : '-';
-      return `| #${c.stepIndex}${subTag} | ${c.modelLabel} | ${formatNumber(c.inputTokens)} | ${formatNumber(c.outputTokens)} | ${formatNumber(c.totalTokens)} | ${tps} | ${c.tools.map((t) => t.name).join(', ') || '-'} |`;
+      const hit = c.cacheHitRatePct !== null && c.cacheHitRatePct !== undefined ? `${c.cacheHitRatePct}%` : '-';
+      return `| #${c.stepIndex}${subTag} | ${c.modelLabel} | ${formatNumber(c.inputTokens)} | ${hit} | ${formatNumber(c.outputTokens)} | ${formatNumber(c.totalTokens)} | ${tps} | ${c.tools.map((t) => t.name).join(', ') || '-'} |`;
     });
 
     const text = [
       `### 实时 AI 调用流 (进行中 ${snap.inFlight.length} 个 · 展示 ${filtered.length} 条)`,
       '',
-      '| 步骤 | 模型 | 输入 | 输出 | 总计 | 速率 | 工具调用 |',
-      '| :--- | :--- | ---: | ---: | ---: | ---: | :--- |',
-      ...(rows.length ? rows : ['| - | 暂无记录 | 0 | 0 | 0 | - | - |']),
+      '| 步骤 | 模型 | 输入 | 缓存命中 | 输出 | 总计 | 速率 | 工具调用 |',
+      '| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |',
+      ...(rows.length ? rows : ['| - | 暂无记录 | 0 | - | 0 | 0 | - | - |']),
     ].join('\n');
 
     return {
@@ -256,19 +263,23 @@ async function handleToolCall(name, args = {}) {
     });
     const cur = args.currency || snap.config.currency;
     const rate = snap.config.usdToCnyRate;
-    const rows = snap.models.map((m) =>
-      `| ${m.label} (\`${m.model}\`) | ${m.requests} | ${formatNumber(m.totalTokens)} | ${m.sharePct.toFixed(1)}% | 入 $${m.unitPricing.inputPer1M} / 缓 $${m.unitPricing.cacheReadPer1M} / 出 $${m.unitPricing.outputPer1M} | ${formatMoney(m.costUsd, cur, rate)} |`
-    );
+    const rows = snap.models.map((m) => {
+      const hitStr = m.cacheHitRatePct !== null && m.cacheHitRatePct !== undefined ? `${m.cacheHitRatePct}%` : '-';
+      return `| ${m.label} (\`${m.model}\`) | ${m.requests} | ${formatNumber(m.totalTokens)} | ${m.sharePct.toFixed(1)}% | ${hitStr} (省 ${formatMoney(m.cacheSavedUsd || 0, cur, rate)}) | 入 $${m.unitPricing.inputPer1M} / 缓 $${m.unitPricing.cacheReadPer1M} / 出 $${m.unitPricing.outputPer1M} | ${formatMoney(m.costUsd, cur, rate)} |`;
+    });
     const curLabel = cur === 'CNY' ? '人民币 (¥)' : '美元 ($)';
+    const overallHit = snap.cache?.cacheHitRatePct !== null && snap.cache?.cacheHitRatePct !== undefined
+      ? `${snap.cache.cacheHitRatePct}% · 缓存累计节省约 ${formatMoney(snap.cache.cacheSavedUsd || 0, cur, rate)}`
+      : '暂无缓存命中样本';
     const text = [
       `### 模型参考估算费用 (${RANGE_LABELS[snap.meta.range] || snap.meta.range} · ${curLabel})`,
-      `- **总参考费用**: ${formatMoney(snap.kpis.totalCostUsd, cur, rate)} · **均次费用**: ${formatMoney(snap.kpis.avgCostPerCallUsd, cur, rate)}`,
+      `- **总参考费用**: ${formatMoney(snap.kpis.totalCostUsd, cur, rate)} · **均次费用**: ${formatMoney(snap.kpis.avgCostPerCallUsd, cur, rate)} · **提示词缓存命中率**: ${overallHit}`,
       '',
-      '| 模型 | 请求数 | 总 Token | 占比 | 官方 API 单价 ($/1M) | 参考费用 |',
-      '| :--- | ---: | ---: | ---: | :--- | ---: |',
-      ...(rows.length ? rows : ['| - | 0 | 0 | 0% | - | $0.0000 |']),
+      '| 模型 | 请求数 | 总 Token | 占比 | 缓存命中 / 节省 | 官方 API 单价 ($/1M) | 参考费用 |',
+      '| :--- | ---: | ---: | ---: | :--- | :--- | ---: |',
+      ...(rows.length ? rows : ['| - | 0 | 0 | 0% | - | - | $0.0000 |']),
       '',
-      '> 注：参考估算费用基于各模型官方 API 公开定价计算，非官方账单。',
+      '> 注：参考估算费用与缓存节省估算均基于各模型官方 API 公开定价计算，非官方账单。',
     ].join('\n');
 
     return {
@@ -277,6 +288,7 @@ async function handleToolCall(name, args = {}) {
         currency: cur,
         usdToCnyRate: rate,
         kpis: snap.kpis,
+        cache: snap.cache,
         models: snap.models,
       },
     };
