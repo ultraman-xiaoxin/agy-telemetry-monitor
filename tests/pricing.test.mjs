@@ -35,6 +35,24 @@ test('matchModelSpec resolves official API pricing for Gemini 4, 3.x, 2.5, and C
   assert.equal(sonnet55.cacheReadPer1M, 0.1);
   assert.equal(sonnet55.outputPer1M, 10.0);
 
+  const helium = matchModelSpec('gemini-helium-high');
+  assert.equal(helium.key, 'gemini-helium');
+  assert.equal(helium.label, 'Gemini Helium (High)');
+
+  const tieredHydrogen = matchModelSpec('gemini-4-hydrogen-tiered-high');
+  assert.equal(tieredHydrogen.key, 'gemini-4-hydrogen');
+  assert.equal(tieredHydrogen.label, 'Gemini 4 Hydrogen (Tiered High)');
+
+  // Newly introduced / future models must format dynamically instead of generic "未收录模型"
+  const futureModel = matchModelSpec('gemini-5-lithium-xhigh');
+  assert.equal(futureModel.key, 'default');
+  assert.equal(futureModel.label, 'Gemini 5 Lithium (XHigh)');
+
+  // Human-readable model names from <USER_SETTINGS_CHANGE> resolve pricing & preserve label
+  const settingsHelium = matchModelSpec('Gemini Helium (High)');
+  assert.equal(settingsHelium.key, 'gemini-helium');
+  assert.equal(settingsHelium.label, 'Gemini Helium (High)');
+
   const res = calculateTurnCost({
     model: 'gemini-4-neon-high',
     inputTokens: 100_000,

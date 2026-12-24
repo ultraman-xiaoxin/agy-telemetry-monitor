@@ -12,8 +12,21 @@ const QUOTA_RE = /RESOURCE_EXHAUSTED|quota|\b429\b|rate.?limit|MAX_TOKEN_BUDGET_
 const ERROR_RE = /Encountered error|Command exited with code (?!0\b)\d+|HTTP Error \d{3}/i;
 const FAST_GENERIC_TYPE_RE = /"type"\s*:\s*"GENERIC"/;
 const FAST_CREATED_AT_RE = /"created_at"\s*:\s*"([^"]+)"/;
+const MODEL_SELECTION_CHANGE_RE = /<USER_SETTINGS_CHANGE>[\s\S]*?Model Selection`?\s+from\s+[^\n]+?\s+to\s+([^.\n<]+)/i;
 
-const TRANSCRIPT_INDEX_VERSION = 2;
+function normalizeSettingsModelId(displayName) {
+  const s = String(displayName || '').trim();
+  if (!s) return '';
+  return s
+    .toLowerCase()
+    .replace(/[()]/g, ' ')
+    .replace(/[^a-z0-9.]+/g, '-')
+    .replace(/\./g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+const TRANSCRIPT_INDEX_VERSION = 3;
 const TRANSCRIPT_INDEX_FILENAME = 'transcript_index_v1.json';
 
 const transcriptCache = new Map();
@@ -139,6 +152,10 @@ export function parseTranscriptText(text, conversationId) {
   let firstTimestamp = null;
   let lastTimestamp = null;
   let pendingTimedTurn = null;
+  let activeSettingsModel = null;
+  let activeSettingsModelAt = null;
+  let latestModel = null;
+  let latestModelAt = null;
 
   const lines = (text || '').split('\n');
   for (const line of lines) {
@@ -209,6 +226,19 @@ export function parseTranscriptText(text, conversationId) {
       if (typeof entry.content === 'string') {
         const preview = extractPromptPreview(entry.content);
         if (preview) firstPrompt = firstPrompt && userInputs > 1 ? firstPrompt : preview;
+        if (entry.content.includes('USER_SETTINGS_CHANGE')) {
+          const modelMatch = entry.content.match(MODEL_SELECTION_CHANGE_RE);
+          if (modelMatch && modelMatch[1]) {
+            const selectedModel = modelMatch[1].trim();
+            if (selectedModel && selectedModel.toLowerCase() !== 'none') {
+              const normalizedId = normalizeSettingsModelId(selectedModel) || selectedModel;
+              activeSettingsModel = normalizedId;
+              activeSettingsModelAt = ts || lastTimestamp;
+              latestModel = normalizedId;
+              latestModelAt = ts || lastTimestamp;
+            }
+          }
+        }
       }
       continue;
     }
@@ -220,6 +250,12 @@ export function parseTranscriptText(text, conversationId) {
       const effectiveInputTokens = inputTokens + cacheReadTokens;
       const outputTokens = Math.max(0, Number(entry.output_tokens) || 0);
       const totalTokens = effectiveInputTokens + outputTokens;
+      const rawModel = String(entry.model || entry.model_name || entry.model_id || '').trim();
+      const resolvedModel = rawModel || activeSettingsModel || 'unknown';
+      if (resolvedModel && resolvedModel !== 'unknown') {
+        latestModel = resolvedModel;
+        latestModelAt = ts || lastTimestamp;
+      }
       const detailedTools = extractDetailedToolCalls(entry.tool_calls);
       const toolCalls = detailedTools.map(({ name, summary }) => ({ name, summary }));
 
@@ -245,7 +281,7 @@ export function parseTranscriptText(text, conversationId) {
         stepIndex: Number(entry.step_index) || turns.length,
         createdAt: ts,
         tMs: Number.isNaN(tsMs) ? 0 : tsMs,
-        model: String(entry.model || 'unknown'),
+        model: resolvedModel,
         inputTokens,
         cacheReadTokens,
         effectiveInputTokens,
@@ -352,6 +388,10 @@ export function parseTranscriptText(text, conversationId) {
     spawnedChildren,
     firstTimestamp,
     lastTimestamp,
+    latestModel,
+    latestModelAt,
+    latestSettingsModel: activeSettingsModel,
+    latestSettingsModelAt: activeSettingsModelAt,
     turns,
     quotaEvents,
   };

@@ -13,8 +13,29 @@ const configCache = new Map();
 const modelSpecCache = new Map();
 
 export const OFFICIAL_MODEL_PRICING = {
+  'gemini-4-helium': {
+    label: 'Gemini 4 Helium',
+    inputPer1M: 1.50,
+    cacheReadPer1M: 0.075,
+    outputPer1M: 7.50,
+    source: 'Google Gemini API 参考定价',
+  },
+  'gemini-helium': {
+    label: 'Gemini Helium',
+    inputPer1M: 1.50,
+    cacheReadPer1M: 0.075,
+    outputPer1M: 7.50,
+    source: 'Google Gemini API 参考定价',
+  },
   'gemini-4-hydrogen': {
     label: 'Gemini 4 Hydrogen',
+    inputPer1M: 1.50,
+    cacheReadPer1M: 0.075,
+    outputPer1M: 7.50,
+    source: 'Google Gemini API 官方定价',
+  },
+  'gemini-hydrogen': {
+    label: 'Gemini Hydrogen',
     inputPer1M: 1.50,
     cacheReadPer1M: 0.075,
     outputPer1M: 7.50,
@@ -27,8 +48,22 @@ export const OFFICIAL_MODEL_PRICING = {
     outputPer1M: 15.00,
     source: 'Google Gemini API 官方定价',
   },
+  'gemini-neon': {
+    label: 'Gemini Neon',
+    inputPer1M: 3.00,
+    cacheReadPer1M: 0.15,
+    outputPer1M: 15.00,
+    source: 'Google Gemini API 官方定价',
+  },
   'gemini-4-carbon': {
     label: 'Gemini 4 Carbon',
+    inputPer1M: 4.00,
+    cacheReadPer1M: 0.20,
+    outputPer1M: 20.00,
+    source: 'Google Gemini API 官方定价',
+  },
+  'gemini-carbon': {
+    label: 'Gemini Carbon',
     inputPer1M: 4.00,
     cacheReadPer1M: 0.20,
     outputPer1M: 20.00,
@@ -40,6 +75,27 @@ export const OFFICIAL_MODEL_PRICING = {
     cacheReadPer1M: 0.20,
     outputPer1M: 20.00,
     source: 'Google Gemini API 官方定价',
+  },
+  'gemini-argon': {
+    label: 'Gemini Argon',
+    inputPer1M: 4.00,
+    cacheReadPer1M: 0.20,
+    outputPer1M: 20.00,
+    source: 'Google Gemini API 官方定价',
+  },
+  'orchestrator-neon': {
+    label: 'Orchestrator (Neon)',
+    inputPer1M: 3.00,
+    cacheReadPer1M: 0.15,
+    outputPer1M: 15.00,
+    source: 'Google Gemini API 参考定价',
+  },
+  'orchestrator-carbon': {
+    label: 'Orchestrator (Carbon)',
+    inputPer1M: 4.00,
+    cacheReadPer1M: 0.20,
+    outputPer1M: 20.00,
+    source: 'Google Gemini API 参考定价',
   },
   'gemini-4-pro': {
     label: 'Gemini 4 Pro',
@@ -348,9 +404,131 @@ export function saveConfig(dataDir, patch) {
   return next;
 }
 
+const EFFORT_LABELS = {
+  low: 'Low',
+  medium: 'Medium',
+  high: 'High',
+  xhigh: 'XHigh',
+  'tiered-low': 'Tiered Low',
+  'tiered-medium': 'Tiered Medium',
+  'tiered-high': 'Tiered High',
+  'tiered-xhigh': 'Tiered XHigh',
+  lite: 'Lite',
+  mini: 'Mini',
+};
+
+const WORD_CASING = {
+  gemini: 'Gemini',
+  claude: 'Claude',
+  gpt: 'GPT',
+  o1: 'o1',
+  o3: 'o3',
+  o4: 'o4',
+  helium: 'Helium',
+  hydrogen: 'Hydrogen',
+  neon: 'Neon',
+  carbon: 'Carbon',
+  argon: 'Argon',
+  lithium: 'Lithium',
+  boron: 'Boron',
+  oxygen: 'Oxygen',
+  nitrogen: 'Nitrogen',
+  pro: 'Pro',
+  flash: 'Flash',
+  ultra: 'Ultra',
+  opus: 'Opus',
+  sonnet: 'Sonnet',
+  haiku: 'Haiku',
+  orchestrator: 'Orchestrator',
+  tiered: 'Tiered',
+  preview: 'Preview',
+  exp: 'Exp',
+};
+
+function titleCaseModelToken(tok) {
+  const lower = tok.toLowerCase();
+  if (WORD_CASING[lower]) return WORD_CASING[lower];
+  if (/^\d+(?:\.\d+)*$/.test(tok)) return tok;
+  if (/^gpt\d/i.test(tok)) return tok.toUpperCase();
+  return tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
+}
+
 /**
- * Match a model ID (e.g., `gemini-4-neon-high`, `claude-opus-5.5`)
- * to official API reference pricing specs (read-only, memoized for fast aggregation).
+ * Dynamically format any raw AGY model ID (or human-readable settings model name)
+ * into a clean, accurate real-time display label, preserving tier/effort variants
+ * and gracefully supporting newly released models without hardcoding.
+ * @param {string} rawModelId
+ * @param {string | null} [baseSpecLabel]
+ * @param {boolean} [isDefault]
+ */
+export function formatModelDisplayName(rawModelId, baseSpecLabel = null, isDefault = false) {
+  const raw = String(rawModelId || '').trim();
+  if (!raw || raw.toLowerCase() === 'unknown') {
+    return '未知模型 (估算)';
+  }
+
+  // Already a human-readable display name (e.g. from <USER_SETTINGS_CHANGE>: "Gemini Helium (High)")
+  if (/\s/.test(raw) && /[A-Z]/.test(raw)) {
+    return raw;
+  }
+
+  const tokens = raw
+    .replace(/[()]/g, ' ')
+    .replace(/[_\s]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .split('-')
+    .filter(Boolean);
+
+  if (!tokens.length) return baseSpecLabel || '未知模型 (估算)';
+
+  // Extract trailing effort/tier qualifier (e.g. "tiered-high", "xhigh", "high", "medium", "low")
+  let suffix = '';
+  const tail2 = tokens.length >= 2 ? `${tokens[tokens.length - 2]}-${tokens[tokens.length - 1]}`.toLowerCase() : '';
+  const tail1 = tokens[tokens.length - 1].toLowerCase();
+  let coreTokens = tokens;
+  if (EFFORT_LABELS[tail2]) {
+    suffix = EFFORT_LABELS[tail2];
+    coreTokens = tokens.slice(0, -2);
+  } else if (EFFORT_LABELS[tail1] && tokens.length >= 2 && !['lite', 'mini'].includes(tail1)) {
+    suffix = EFFORT_LABELS[tail1];
+    coreTokens = tokens.slice(0, -1);
+  }
+
+  if (!isDefault && baseSpecLabel) {
+    return suffix && !baseSpecLabel.includes(`(${suffix})`)
+      ? `${baseSpecLabel} (${suffix})`
+      : baseSpecLabel;
+  }
+
+  // Merge adjacent single-digit version pairs like ["5", "5"] -> "5.5" after a model name
+  const formatted = [];
+  for (let i = 0; i < coreTokens.length; i += 1) {
+    const cur = coreTokens[i];
+    const next = coreTokens[i + 1];
+    if (
+      formatted.length > 0 &&
+      /^\d+$/.test(cur) &&
+      next &&
+      /^\d+$/.test(next) &&
+      cur.length === 1 &&
+      next.length === 1
+    ) {
+      formatted.push(`${cur}.${next}`);
+      i += 1;
+      continue;
+    }
+    formatted.push(titleCaseModelToken(cur));
+  }
+
+  const baseName = formatted.join(' ').trim() || raw;
+  return suffix ? `${baseName} (${suffix})` : baseName;
+}
+
+/**
+ * Match a model ID (e.g., `gemini-helium-high`, `gemini-4-neon-high`, `claude-opus-5.5`,
+ * or human-readable `Gemini Helium (High)`) to official API reference pricing specs
+ * while preserving the real-time dynamic display label.
  * @param {string} modelName
  * @param {typeof DEFAULT_CONFIG} [_config]
  */
@@ -360,24 +538,32 @@ export function matchModelSpec(modelName, _config = DEFAULT_CONFIG) {
   if (cached) return cached;
 
   const normalized = rawKey.toLowerCase().trim();
-  const dashNorm = normalized.replace(/[._]/g, '-');
-  let spec = null;
+  const dashNorm = normalized
+    .replace(/[()]/g, ' ')
+    .replace(/[._\s]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '');
+  let matchedKey = null;
 
   if (OFFICIAL_MODEL_PRICING[normalized]) {
-    spec = { key: normalized, ...OFFICIAL_MODEL_PRICING.default, ...OFFICIAL_MODEL_PRICING[normalized] };
+    matchedKey = normalized;
   }
 
-  if (!spec) {
+  if (!matchedKey && OFFICIAL_MODEL_PRICING[dashNorm]) {
+    matchedKey = dashNorm;
+  }
+
+  if (!matchedKey) {
     for (const key of Object.keys(OFFICIAL_MODEL_PRICING)) {
       if (key === 'default') continue;
       if (key.replace(/[._]/g, '-') === dashNorm) {
-        spec = { key, ...OFFICIAL_MODEL_PRICING.default, ...OFFICIAL_MODEL_PRICING[key] };
+        matchedKey = key;
         break;
       }
     }
   }
 
-  if (!spec) {
+  if (!matchedKey) {
     let bestKey = 'default';
     let bestLen = 0;
     for (const key of Object.keys(OFFICIAL_MODEL_PRICING)) {
@@ -395,12 +581,20 @@ export function matchModelSpec(modelName, _config = DEFAULT_CONFIG) {
         }
       }
     }
-    spec = {
-      key: bestKey,
-      ...OFFICIAL_MODEL_PRICING.default,
-      ...(OFFICIAL_MODEL_PRICING[bestKey] || {}),
-    };
+    matchedKey = bestKey;
   }
+
+  const isDefault = matchedKey === 'default';
+  const baseObj = {
+    ...OFFICIAL_MODEL_PRICING.default,
+    ...(OFFICIAL_MODEL_PRICING[matchedKey] || {}),
+  };
+  const spec = {
+    key: matchedKey,
+    ...baseObj,
+    baseLabel: baseObj.label,
+    label: formatModelDisplayName(rawKey, baseObj.label, isDefault),
+  };
 
   if (modelSpecCache.size > 512) modelSpecCache.clear();
   modelSpecCache.set(rawKey, spec);

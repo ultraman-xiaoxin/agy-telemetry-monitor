@@ -10,7 +10,7 @@ import { getProxyAssistantStatus } from '../core/proxy-assistant.mjs';
 
 const SERVER_INFO = {
   name: 'agy-telemetry-monitor',
-  version: '2.8.0',
+  version: '2.8.1',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -133,9 +133,13 @@ async function handleToolCall(name, args = {}) {
     const cacheHitText = cache.cacheHitRatePct !== null && cache.cacheHitRatePct !== undefined
       ? `${cache.cacheHitRatePct}% (命中 ${formatNumber(cache.cacheReadTokens)} / 总输入 ${formatNumber(cache.effectiveInputTokens)} · ${cache.hitTurns}/${cache.totalTurns} 轮 · 约省 ${formatMoney(cache.cacheSavedUsd || 0, cur, rate)})`
       : '暂无足够输入样本';
+    const activeModelLine = snap.meta.activeModelLabel
+      ? `- **当前实时模型**: ${snap.meta.activeModelLabel}${snap.meta.activeModel && snap.meta.activeModel !== snap.meta.activeModelLabel ? ` (\`${snap.meta.activeModel}\`)` : ''}`
+      : null;
     const text = [
       `### AGY 监测摘要 (${SCOPE_LABELS[snap.meta.scope] || snap.meta.scope} / ${RANGE_LABELS[snap.meta.range] || snap.meta.range})`,
       `- **焦点主会话**: \`${snap.meta.activeConversationId || '无'}\` (共扫描 ${snap.meta.conversationCount} 个主会话${snap.meta.subSessionCount > 0 ? `，含 ${snap.meta.subSessionCount} 个子会话` : ''})`,
+      ...(activeModelLine ? [activeModelLine] : []),
       `- **调用次数与 Token**: ${k.requests} 次请求 · 总计 ${formatNumber(k.totalTokens)} Token (输入 ${formatNumber(k.inputTokens)} / 输出 ${formatNumber(k.outputTokens)} · 均次 ${formatNumber(k.avgTokensPerCall)})`,
       `- **提示词缓存命中率**: ${cacheHitText}`,
       ...(childLine ? [childLine] : []),

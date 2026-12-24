@@ -1,4 +1,4 @@
-# AGY 监测面板 (`agy-telemetry-monitor` v2.8.0)
+# AGY 监测面板 (`agy-telemetry-monitor` v2.8.1)
 
 **Official-compliant local read-only MCP server, telemetry monitor, and Non-TUN proxy assistant for Google Antigravity (AGY).**
 
@@ -8,7 +8,11 @@
 
 ---
 
-## v2.8.0 核心新特性
+## v2.8.x 核心新特性
+
+- **实时模型名称识别与动态格式化（原生支持 Gemini Helium 及未来新模型）**：
+  - 实时联动读取 `PLANNER_RESPONSE.model`、会话内 `<USER_SETTINGS_CHANGE>` 模型切换记录及 `PreInvocation` 实时 Hook `modelName`，切换模型（如从 Hydrogen 切换至 **Gemini Helium**）后立即在顶栏「**当前模型**」徽章、实时调用流与模型消耗分布中同步刷新，并自动补全缺失 `model` 字段的历史轮次。
+  - 完整收录 `gemini-helium` / `gemini-4-helium`、`orchestrator-neon` / `orchestrator-carbon` 等模型定价与别名，同时为任意新发布模型自动动态生成含档位后缀的标准名称（如 `Gemini Helium (High)`、`Gemini 4 Hydrogen (Tiered High)`），不再笼统归类为「未收录模型」。
 
 - **极速冷启动与秒开体验（最高提速 13×）**：
   - **非阻塞 Sidecar 启动**：移除启动阶段对 Windows PowerShell 进程枚举的同步阻塞等待，服务启动耗时由 ~260ms–2000ms 降至 **~14ms**；代理环境与端口探测延后至后台异步执行，零首帧争抢。
@@ -165,7 +169,7 @@ bash ./scripts/install-global.sh
 ### 独立预览、校验与发布打包
 
 ```powershell
-npm test        # 运行 9 个测试文件共 29 条测试用例（含真实 PowerShell AST 与非阻塞启动检查）
+npm test        # 运行 9 个测试文件共 30 条测试用例（含真实 PowerShell AST、动态模型识别与非阻塞启动检查）
 npm run smoke   # 只读扫描本机 transcript 与进程
 npm run preview # 本地独立预览 http://127.0.0.1:4189/
 npm run package # 生成纯净发布压缩包至 dist/ 并计算 SHA256

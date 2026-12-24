@@ -6,7 +6,7 @@
  */
 import { findAppDataDirs, listTranscriptFiles, resolvePluginDataDir } from './paths.mjs';
 import { hydrateTranscriptIndex, parseTranscriptFile, schedulePersistTranscriptIndex } from './transcript-parser.mjs';
-import { calculateTurnCost, loadConfig } from './pricing.mjs';
+import { calculateTurnCost, loadConfig, matchModelSpec } from './pricing.mjs';
 import { readHookEvents } from './hooks-store.mjs';
 import { fetchConversationMetadata } from './conversation-enricher.mjs';
 import { getProcessTelemetry } from './process-monitor.mjs';
@@ -42,6 +42,45 @@ function isLiveHookState(hookState, nowMs) {
     return false;
   }
   return true;
+}
+
+function resolveLiveConversationModel(parsed, hookState, config) {
+  const candidates = [];
+  const pushCandidate = (model, ts, priority) => {
+    const clean = String(model || '').trim();
+    if (!clean || clean.toLowerCase() === 'unknown') return;
+    const ms = ts ? Date.parse(ts) : 0;
+    candidates.push({ model: clean, ms: Number.isNaN(ms) ? 0 : ms, priority });
+  };
+
+  if (hookState?.activeInvocation?.modelName) {
+    pushCandidate(hookState.activeInvocation.modelName, hookState.activeInvocation.startTs || hookState.lastTs, 4);
+  }
+  if (hookState?.lastModel) {
+    pushCandidate(hookState.lastModel, hookState.lastModelTs || hookState.lastTs, 3);
+  }
+  if (parsed?.latestSettingsModel) {
+    pushCandidate(parsed.latestSettingsModel, parsed.latestSettingsModelAt, 2);
+  }
+  if (parsed?.latestModel) {
+    pushCandidate(parsed.latestModel, parsed.latestModelAt || parsed.lastTimestamp, 1);
+  } else if (parsed?.turns?.length > 0) {
+    for (let i = parsed.turns.length - 1; i >= 0; i -= 1) {
+      const m = parsed.turns[i]?.model;
+      if (m && m !== 'unknown') {
+        pushCandidate(m, parsed.turns[i].createdAt || parsed.lastTimestamp, 1);
+        break;
+      }
+    }
+  }
+
+  if (!candidates.length) {
+    return { model: null, label: null };
+  }
+  candidates.sort((a, b) => b.ms - a.ms || b.priority - a.priority);
+  const best = candidates[0];
+  const spec = matchModelSpec(best.model, config);
+  return { model: best.model, label: spec.label };
 }
 
 function deriveStatus(parsed, hookState, remoteMeta, nowMs) {
@@ -321,6 +360,7 @@ export function buildTelemetrySnapshotSync(options = {}) {
   const statusById = new Map();
   const updatedAtById = new Map();
   const updatedMsById = new Map();
+  const latestModelById = new Map();
 
   for (const f of files) {
     const cid = f.conversationId;
@@ -346,6 +386,7 @@ export function buildTelemetrySnapshotSync(options = {}) {
     statusById.set(cid, deriveStatus(p, hookState, remoteMeta, nowMs));
     updatedAtById.set(cid, updatedIso);
     updatedMsById.set(cid, updatedMs);
+    latestModelById.set(cid, resolveLiveConversationModel(p, hookState, config));
   }
 
   const conversations = [];
@@ -429,9 +470,13 @@ export function buildTelemetrySnapshotSync(options = {}) {
       ? Math.round((totalMeasuredOut / (totalMeasuredMs / 1000)) * 10) / 10
       : null;
 
+    const convLatestModel = latestModelById.get(cid) || { model: null, label: null };
+
     conversations.push({
       id: cid,
       title: titleById.get(cid) || `会话 ${cid.slice(0, 8)}`,
+      latestModel: convLatestModel.model,
+      latestModelLabel: convLatestModel.label,
       updatedAt: maxUpdatedAt,
       _updatedMs: maxUpdatedMs,
       requestCount: totalRequests,
@@ -633,12 +678,16 @@ export function buildTelemetrySnapshotSync(options = {}) {
       const elapsedSec = activeInv
         ? Math.max(0, Math.round(((nowMs - activeInv.startMs) / 1000) * 10) / 10)
         : null;
+      const liveModelRaw = activeInv?.modelName || hState.lastModel || latestModelById.get(cid)?.model || null;
+      const liveModelLabel = liveModelRaw ? matchModelSpec(liveModelRaw, config).label : null;
       inFlight.push({
         conversationId: cid,
         conversationTitle: titleById.get(cid) || `会话 ${cid.slice(0, 8)}`,
         rootConversationId: rootId,
         isSubSession: cid !== rootId,
         agentRole: childMetaById.get(cid)?.role || '',
+        model: liveModelRaw,
+        modelLabel: liveModelLabel,
         hookEventName: hState.lastEvent,
         lastTool: hState.lastTool,
         ts: hState.lastTs,
@@ -806,6 +855,8 @@ export function buildTelemetrySnapshotSync(options = {}) {
     activeSession = {
       id: resolvedActiveId,
       title: activeConvObj?.title || titleById.get(resolvedActiveId) || `会话 ${resolvedActiveId.slice(0, 8)}`,
+      latestModel: activeConvObj?.latestModel || latestModelById.get(resolvedActiveId)?.model || null,
+      latestModelLabel: activeConvObj?.latestModelLabel || latestModelById.get(resolvedActiveId)?.label || null,
       status: activeConvObj?.status || statusById.get(resolvedActiveId) || 'idle',
       sessionEnded,
       own: {
@@ -989,10 +1040,16 @@ export function buildTelemetrySnapshotSync(options = {}) {
     ? Math.round((dailyRemaining / requestsPerHour5h) * 10) / 10
     : null;
 
+  const activeModelInfo = resolvedActiveId
+    ? (latestModelById.get(resolvedActiveId) || { model: null, label: null })
+    : { model: null, label: null };
+
   return {
     meta: {
       generatedAt: now.toISOString(),
       activeConversationId: resolvedActiveId,
+      activeModel: activeModelInfo.model,
+      activeModelLabel: activeModelInfo.label,
       conversationCount: conversations.length,
       subSessionCount: parsedById.size - conversations.length,
       scope,

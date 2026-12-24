@@ -1141,7 +1141,7 @@
 
     $('#inflight-banner').innerHTML = inFlight.map((f) => `
       <div class="inflight-item">
-        <span>${f.isSubSession ? '<span class="pill">子会话</span> ' : ''}<strong>进行中调用</strong> · ${esc(f.conversationTitle)}（${esc(HOOK_EVENT_LABELS[f.hookEventName] || f.hookEventName || '模型调用中')}）</span>
+        <span>${f.isSubSession ? '<span class="pill">子会话</span> ' : ''}${f.modelLabel ? `<span class="pill info">${esc(f.modelLabel)}</span> ` : ''}<strong>进行中调用</strong> · ${esc(f.conversationTitle)}（${esc(HOOK_EVENT_LABELS[f.hookEventName] || f.hookEventName || '模型调用中')}）</span>
         <span class="pill info">${esc(f.lastTool || '等待模型响应')} · ${f.elapsedSec !== null && f.elapsedSec !== undefined ? `${f.elapsedSec}s · ` : ''}${fmtTime(f.ts)}</span>
       </div>
     `).join('');
@@ -1494,9 +1494,24 @@
       const childTag = c.childCount > 0 ? ` · ${c.childCount}子` : '';
       const rawTitle = String(c.title || '');
       const shortTitle = rawTitle.length > 22 ? `${rawTitle.slice(0, 21)}…` : rawTitle;
-      return `<option value="${esc(c.id)}" title="${esc(rawTitle)}">${esc(shortTitle)} (${c.requestCount}轮${childTag})</option>`;
+      const modelHint = c.latestModelLabel ? ` · ${c.latestModelLabel}` : '';
+      return `<option value="${esc(c.id)}" title="${esc(rawTitle + modelHint)}">${esc(shortTitle)} (${c.requestCount}轮${childTag})</option>`;
     }).join('') || '<option value="">未发现本地会话</option>';
     if (currentVal) select.value = currentVal;
+
+    const modelPill = $('#active-model-pill');
+    if (modelPill) {
+      const liveLabel = snap.meta?.activeModelLabel || snap.activeSession?.latestModelLabel || '';
+      const liveRaw = snap.meta?.activeModel || snap.activeSession?.latestModel || '';
+      if (liveLabel) {
+        modelPill.hidden = false;
+        modelPill.textContent = `当前模型: ${liveLabel}`;
+        modelPill.title = liveRaw && liveRaw !== liveLabel ? `实时识别模型: ${liveLabel} (${liveRaw})` : `实时识别模型: ${liveLabel}`;
+      } else {
+        modelPill.hidden = true;
+        modelPill.textContent = '';
+      }
+    }
 
     $('#meta-summary').textContent = opts.fromCache
       ? `主会话 ${snap.meta.conversationCount} · 同步中...`

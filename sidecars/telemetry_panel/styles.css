@@ -1,5 +1,5 @@
 /*
- * AGY Telemetry Monitor — Crisp Light Bento & Segmented Data Aesthetic (v2.8.0)
+ * AGY Telemetry Monitor — Crisp Light Bento & Segmented Data Aesthetic (v2.8.1)
  *
  * Design System:
  * - Cool off-white canvas (#F6F7F9) with crisp white Bento cards (#FFFFFF, 1px #EAECEF, subtle 0 1px 2px rgba(16,24,40,0.03))
@@ -968,6 +968,20 @@ svg {
 .crumb-cur {
   font-weight: 600;
   color: var(--ink-primary);
+}
+
+.model-status-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--pill-brand-bg);
+  border: 1px solid color-mix(in oklab, var(--brand) 22%, transparent);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  color: var(--pill-brand-fg);
+  white-space: nowrap;
+  max-inline-size: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .proxy-status-pill {

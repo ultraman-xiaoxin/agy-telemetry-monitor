@@ -92,6 +92,7 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(html, /kpi-speed/);
     assert.match(html, /kpi-cache-rate/);
     assert.match(html, /kpi-cache-meter/);
+    assert.match(html, /active-model-pill/);
     assert.doesNotMatch(html, /\/logo\.svg/);
     assert.doesNotMatch(html, /brand-logo/);
     assert.doesNotMatch(html, /type="module"/);

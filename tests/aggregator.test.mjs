@@ -47,6 +47,7 @@ test('buildTelemetrySnapshot builds v2 metrics without removed AGY built-in pane
       ts: '2026-12-04T09:59:30Z',
       hookEventName: 'PreInvocation',
       conversationId: convId,
+      modelName: 'gemini-helium-high',
       toolName: 'read_file',
     });
 
@@ -70,6 +71,10 @@ test('buildTelemetrySnapshot builds v2 metrics without removed AGY built-in pane
     assert.equal('cacheTimeline' in snap, false);
     assert.equal('tasks' in snap, false);
     assert.equal('subagents' in snap, false);
+
+    assert.equal(snap.meta.activeModel, 'gemini-helium-high');
+    assert.equal(snap.meta.activeModelLabel, 'Gemini Helium (High)');
+    assert.equal(snap.inFlight[0].modelLabel, 'Gemini Helium (High)');
 
     assert.equal(snap.kpis.requests, 2);
     assert.equal(snap.kpis.inputTokens, 14000);

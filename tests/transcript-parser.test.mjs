@@ -220,3 +220,45 @@ test('parseTranscriptText fast-paths large GENERIC outputs and persists/hydrates
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test('parseTranscriptText tracks real-time Model Selection changes and backfills missing turn models', () => {
+  const lines = [
+    JSON.stringify({
+      step_index: 0,
+      type: 'USER_INPUT',
+      created_at: '2026-12-20T10:00:00Z',
+      content: '<USER_REQUEST>Start</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemini 4 Hydrogen (High).\n</USER_SETTINGS_CHANGE>',
+    }),
+    JSON.stringify({
+      step_index: 1,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-20T10:00:05Z',
+      input_tokens: 1000,
+      cache_read_tokens: 0,
+      output_tokens: 100,
+      tool_calls: [],
+    }),
+    JSON.stringify({
+      step_index: 2,
+      type: 'USER_INPUT',
+      created_at: '2026-12-20T10:01:00Z',
+      content: '<USER_REQUEST>Switch model</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from Gemini Hydrogen (High) to Gemini Helium (High).\n</USER_SETTINGS_CHANGE>',
+    }),
+    JSON.stringify({
+      step_index: 3,
+      type: 'PLANNER_RESPONSE',
+      created_at: '2026-12-20T10:01:05Z',
+      model: 'gemini-helium-high',
+      input_tokens: 500,
+      cache_read_tokens: 2000,
+      output_tokens: 200,
+      tool_calls: [],
+    }),
+  ].join('\n');
+
+  const parsed = parseTranscriptText(lines, 'conv-switch');
+  assert.equal(parsed.turns[0].model, 'gemini-4-hydrogen-high');
+  assert.equal(parsed.turns[1].model, 'gemini-helium-high');
+  assert.equal(parsed.latestSettingsModel, 'gemini-helium-high');
+  assert.equal(parsed.latestModel, 'gemini-helium-high');
+});

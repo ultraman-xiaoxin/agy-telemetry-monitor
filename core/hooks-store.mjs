@@ -87,6 +87,8 @@ export function readHookEvents(dataDir, limit = 5000) {
           lastEvent: null,
           lastTs: null,
           lastTool: null,
+          lastModel: null,
+          lastModelTs: null,
           lastTerminationReason: null,
           lastStopTs: null,
           lastStopMs: null,
@@ -101,6 +103,10 @@ export function readHookEvents(dataDir, limit = 5000) {
       state.lastEvent = ev.hookEventName || state.lastEvent;
       state.lastTs = ev.ts || state.lastTs;
       if (ev.toolName) state.lastTool = ev.toolName;
+      if (typeof ev.modelName === 'string' && ev.modelName.trim()) {
+        state.lastModel = ev.modelName.trim();
+        state.lastModelTs = ev.ts || state.lastModelTs;
+      }
 
       if (ev.hookEventName === 'PreInvocation') {
         state.fullyIdle = false;
