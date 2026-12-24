@@ -1047,15 +1047,25 @@
   }
 
   function renderCacheKpi(snap) {
-    const cache = snap.cache || {};
     const rateEl = $('#kpi-cache-rate');
     const badgesEl = $('#kpi-cache-badges');
     const meterEl = $('#kpi-cache-meter');
     const subEl = $('#kpi-cache-sub');
     if (!rateEl || !badgesEl || !subEl) return;
 
-    const ratePct = cache.cacheHitRatePct;
+    const hasCacheField = Boolean(snap && (snap.cache || (snap.kpis && 'cacheHitRatePct' in snap.kpis)));
     rateEl.classList.remove('compact-val');
+    if (!hasCacheField) {
+      rateEl.classList.add('compact-val');
+      rateEl.textContent = '需重载插件';
+      badgesEl.innerHTML = '<span class="kpi-pill warn">后端待重启</span>';
+      if (meterEl) meterEl.innerHTML = renderBlockMeter(0, 14);
+      subEl.textContent = '检测到旧版后台服务，请重启 AGY 或重载插件生效';
+      return;
+    }
+
+    const cache = snap.cache || {};
+    const ratePct = cache.cacheHitRatePct;
     if (ratePct !== null && ratePct !== undefined) {
       rateEl.textContent = `${ratePct.toFixed(1)}%`;
       const statusMeta = cache.status === 'high'
