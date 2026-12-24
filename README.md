@@ -4,23 +4,23 @@
 
 > **官方合规与零封号风险声明**：本插件**严格遵守 Google Antigravity (AGY) 官方协议、服务条款与插件规范，无任何违背官方规则的操作，不存在封号风险**。所有监测均基于本地只读文件与官方标准扩展接口实现，**零客户端修改、零配置篡改、零 DLL 注入、零内存补丁、零 TLS/MITM 流量劫持、零账号凭证读取或外部遥测上传**。详见 [合规性与安全设计](./docs/COMPLIANCE_AND_SECURITY.md)。
 
-面向 Google Antigravity (AGY) 的**官方合规本地只读监测与免 TUN 代理助手插件**。聚焦提供 AGY 原生之外的量化分析、提示词缓存命中率与节省估算、极速冷启动秒开、客户端主题原生同步、实时 AI 调用流、本地进程只读监视，以及零客户端修改的**免 TUN 代理助手**。
+面向 Google Antigravity (AGY) 的**官方合规本地只读监测与免 TUN 代理助手插件**。提供 AGY 原生之外的量化观测能力，包括提示词缓存命中率与费用节省估算、低延迟本地增量索引缓存、客户端主题原生同步、实时 AI 调用流、本地进程只读监视，以及零客户端修改的**免 TUN 代理助手**。
 
 ---
 
-## v2.8.x 核心新特性
+## v2.8.x 变更说明
 
-- **实时模型名称识别与动态格式化（原生支持 Gemini Helium 及未来新模型）**：
-  - 实时联动读取 `PLANNER_RESPONSE.model`、会话内 `<USER_SETTINGS_CHANGE>` 模型切换记录及 `PreInvocation` 实时 Hook `modelName`，切换模型（如从 Hydrogen 切换至 **Gemini Helium**）后立即在顶栏「**当前模型**」徽章、实时调用流与模型消耗分布中同步刷新，并自动补全缺失 `model` 字段的历史轮次。
-  - 完整收录 `gemini-helium` / `gemini-4-helium`、`orchestrator-neon` / `orchestrator-carbon` 等模型定价与别名，同时为任意新发布模型自动动态生成含档位后缀的标准名称（如 `Gemini Helium (High)`、`Gemini 4 Hydrogen (Tiered High)`），不再笼统归类为「未收录模型」。
+- **实时模型名称识别与动态格式化（支持 `Gemini Helium` 及后续新增模型）**：
+  - 按时间戳综合读取 `PLANNER_RESPONSE.model`、会话内 `<USER_SETTINGS_CHANGE>` 模型切换记录及 `PreInvocation` / `PostInvocation` 被动 Hook 中的 `modelName`，切换模型（例如从 Hydrogen 切换至 `Gemini Helium`）后在顶栏「**当前模型**」徽章、实时调用流与模型消耗分布中同步更新，并自动补全缺失 `model` 字段的历史轮次。
+  - 收录 `gemini-helium` / `gemini-4-helium`、`orchestrator-neon` / `orchestrator-carbon` 等参考定价与别名；对于未收录的新模型，按命名规范自动解析模型家族与档位后缀（例如 `Gemini Helium (High)`、`Gemini 4 Hydrogen (Tiered High)`），不再统一归类为「未收录模型」。
 
-- **极速冷启动与秒开体验（最高提速 13×）**：
-  - **非阻塞 Sidecar 启动**：移除启动阶段对 Windows PowerShell 进程枚举的同步阻塞等待，服务启动耗时由 ~260ms–2000ms 降至 **~14ms**；代理环境与端口探测延后至后台异步执行，零首帧争抢。
-  - **持久化只读摘要索引 + `GENERIC` 行零 `JSON.parse` 快路径**：在官方分配的 `${PLUGIN_DATA}/transcript_index_v1.json` 中原子缓存增量解析摘要（绝不触碰 AGY 客户端文件与 `brain/` 目录），并跳过大体积工具输出行的全量 JSON 反序列化；冷启动全量首帧响应由 ~413ms 降至 **~31ms**。
-  - **前端缓存秒开 + 非当前页懒渲染**：通过 `localStorage` 实行 Stale-While-Revalidate 首屏零骨架屏直出，未激活标签页按需渲染；服务端叠加静态资源、配置、Hook 与 ETag 指纹缓存，静默轮询耗时仅 **~3–7ms**。
-- **提示词缓存命中率计算与多维度展示（100% 本地只读）**：
-  - 基于本地 `transcript.jsonl` 的 `cache_read_tokens / (input_tokens + cache_read_tokens)` 精确计算全局、按模型、按主/子会话、按单轮调用与按日的**缓存命中率（%）**，并结合官方 API 公开定价自动估算**缓存累计节省费用**（非官方账单）。
-  - 全面覆盖**总览 5 维 KPI 卡片、模型消耗分布、实时调用流「缓存命中」列、模型参考费用表「缓存命中 / 节省」列、子会话归属明细、CSV 导出与全部相关 MCP 工具**。
+- **冷启动与轮询性能优化**：
+  - **非阻塞 Sidecar 初始化**：移除服务启动阶段对 Windows PowerShell 进程枚举的同步等待，初始化耗时由 ~260ms–2000ms 降至 **~14ms**；代理环境与端口探测移至后台异步执行。
+  - **持久化只读摘要索引与 `GENERIC` 行快速路径**：在官方分配的 `${PLUGIN_DATA}/transcript_index_v1.json` 中以原子方式缓存增量解析摘要（不修改 AGY 客户端文件及 `brain/` 目录），并对大体积工具输出行跳过完整 JSON 反序列化；在 40 份本地日志（10.88 MB / 2,400+ 轮）基准测试中，命中索引后冷启动至首帧 `/api/telemetry` 响应总耗时由 ~413ms 降至 **~31ms**。
+  - **客户端 Stale-While-Revalidate 与按需渲染**：利用 `localStorage` 缓存最近快照以缩短首屏等待，未激活标签页在切换时按需构建 DOM；服务端对静态资源、配置、Hook、模型匹配与 ETag 指纹启用缓存，无变更轮询响应耗时约 **3–7ms**。
+- **提示词缓存命中率与费用节省估算（本地只读）**：
+  - 基于本地 `transcript.jsonl` 的 `cache_read_tokens / (input_tokens + cache_read_tokens)` 计算全局、按模型、按主/子会话、按单轮调用与按日的**缓存命中率（%）**，并依据官方 API 公开单价差额估算**缓存累计节省费用**（参考值，非官方账单）。
+  - 覆盖总览 5 维 KPI 卡片、模型消耗分布、实时调用流「缓存命中」列、模型参考费用表「缓存命中 / 节省」列、子会话归属明细、CSV 导出与相关 MCP 工具。
 
 ---
 
@@ -68,7 +68,7 @@
 
 ### 5. 合规免 TUN 代理助手
 
-- **一键开关与原子注册表回读校验**：通过原子写入 `HKCU:\Environment` + 单次 `WM_SETTINGCHANGE` 广播与强制回读校验，彻底解决 `HTTPS_PROXY` 写入缺失问题，并强制在 `NO_PROXY` 中保留 `localhost,127.0.0.1,::1` 保护本地通信。
+- **一键开关与原子注册表回读校验**：通过原子写入 `HKCU:\Environment` + 单次 `WM_SETTINGCHANGE` 广播与强制回读校验，确保 `HTTPS_PROXY` 等关键环境变量完整落盘，并强制在 `NO_PROXY` 中保留 `localhost,127.0.0.1,::1` 保护本地通信。
 - **全链路只读诊断与一键探测**：自动探测系统代理、用户级环境变量、当前 AGY 进程继承状态与本机 `127.0.0.1` 常见代理端口，支持 TCP 连通性与 Google API `HTTP CONNECT` 隧道校验。
 - **独立合规启动器生成**：支持一键复制或下载 `launch-agy-proxy.bat`、`launch-agy-proxy.ps1`、`apply-user-env.ps1`、`clear-user-env.ps1`、`agy-proxy-env.sh`，**零客户端文件修改、绝不做 DLL 注入或 MITM TLS 解密**。
 
@@ -88,10 +88,10 @@
 
 ### 7. 可选主题包（DLC）：五境观测录 (`five-realms`)
 
-主仓库保持极简轻量，追求沉浸式美术体验的用户可按需选择性安装独立维护的主题扩展包 —— **[五境观测录 (`agy-telemetry-theme-five-realms`)](https://github.com/ultraman-xiaoxin/agy-telemetry-theme-five-realms)**（贡献者：[sphnix-lab](https://github.com/sphnix-lab)）：
+主仓库保持轻量，需要自定义视觉主题的用户可按需安装独立维护的主题扩展包 —— **[五境观测录 (`agy-telemetry-theme-five-realms`)](https://github.com/ultraman-xiaoxin/agy-telemetry-theme-five-realms)**（贡献者：[sphnix-lab](https://github.com/sphnix-lab)）：
 
-- **按需安装、零主仓库负担**：主题资源独立安装至 `${PLUGIN_DATA}/themes/five-realms/`，不占用主插件仓库与基础安装包体积；将内联媒体拆分为 `.webp` 立绘与按场景懒加载 `.webm` 宽屏视频背景，支持 2.5D WebGL 动效与窄侧栏自适应，卸载即可无感回退默认 Bento 主题。
-- **五大沉浸场景**：对应 **01 总览 · 晨光茶室**、**02 调用 · 月下协奏**、**03 热力图 · 潮汐庭院**、**04 费用 · 月门账阁**、**05 代理 · 银白结界**，顶部支持随时点击「切换默认主题」丝滑切回 Bento 面板。
+- **按需安装、与主仓库解耦**：主题资源独立安装至 `${PLUGIN_DATA}/themes/five-realms/`，不占用主插件仓库与基础安装包体积；内联媒体拆分为 `.webp` 静态图像与按场景懒加载 `.webm` 背景视频，支持 2.5D WebGL 动效与窄侧栏自适应，卸载后自动回退至默认 Bento 主题。
+- **五个独立视图场景**：对应 **01 总览 · 晨光茶室**、**02 调用 · 月下协奏**、**03 热力图 · 潮汐庭院**、**04 费用 · 月门账阁**、**05 代理 · 银白结界**，顶部支持随时点击「切换默认主题」切换回 Bento 面板。
 
 **快速安装 DLC 主题包（Windows / macOS / Linux）：**
 
@@ -172,7 +172,7 @@ bash ./scripts/install-global.sh
 npm test        # 运行 9 个测试文件共 30 条测试用例（含真实 PowerShell AST、动态模型识别与非阻塞启动检查）
 npm run smoke   # 只读扫描本机 transcript 与进程
 npm run preview # 本地独立预览 http://127.0.0.1:4189/
-npm run package # 生成纯净发布压缩包至 dist/ 并计算 SHA256
+npm run package # 生成发布压缩包至 dist/ 并计算 SHA256
 ```
 
 ---
