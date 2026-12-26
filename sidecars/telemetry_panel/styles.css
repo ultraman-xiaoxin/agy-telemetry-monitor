@@ -94,6 +94,15 @@
   --ink-muted: #6b7280;
 }
 
+:root[data-theme="light"] .bento-shell,
+:root[data-theme="paper"] .bento-shell {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] .bento-shell {
+  color-scheme: dark;
+}
+
 :root[data-theme="paper"] {
   color-scheme: light;
   --bg-canvas: #f7f7f5;
@@ -767,6 +776,7 @@ svg {
   padding: 6px 8px;
   border-radius: 7px;
   background: var(--bg-inset);
+  color: var(--ink-primary);
   font-size: 0.6875rem;
   word-break: break-all;
 }
@@ -1150,6 +1160,12 @@ svg {
   cursor: pointer;
 }
 
+.select-ctrl option,
+.config-form select option {
+  background: var(--bg-card);
+  color: var(--ink-primary);
+}
+
 .ui-btn {
   display: inline-flex;
   align-items: center;
@@ -1352,6 +1368,7 @@ svg {
 
 .kpi-cell {
   background: var(--bg-card);
+  color: var(--ink-primary);
   padding: 15px 17px;
   display: flex;
   flex-direction: column;
@@ -1630,6 +1647,7 @@ svg {
   padding: 5px 4px;
   border-block-end: 1px dashed var(--border-dashed);
   font-size: 0.71875rem;
+  color: var(--ink-primary);
 }
 
 .cost-sub-row:last-child {
@@ -1714,6 +1732,7 @@ svg {
 
 .sheet-cell {
   background: var(--bg-card);
+  color: var(--ink-primary);
   padding: 16px 20px;
   min-inline-size: 0;
   display: flex;
@@ -2243,6 +2262,11 @@ table {
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.78125rem;
+  color: var(--ink-primary);
+}
+
+.bento-shell tbody,
+.bento-shell tr {
   color: var(--ink-primary);
 }
 
