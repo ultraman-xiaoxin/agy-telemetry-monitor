@@ -23,5 +23,12 @@ console.log(JSON.stringify({
     processCount: snap.processes.processCount,
     totalMemoryMB: snap.processes.totalMemoryMB,
     proxyEnvCount: snap.processes.proxyEnv.entries.length,
+    liveModel: snap.processes.liveModel ? {
+      model: snap.processes.liveModel.model,
+      label: snap.processes.liveModel.label,
+      source: snap.processes.liveModel.source,
+      isGenerating: snap.processes.liveModel.isGenerating,
+      inFlightCount: snap.processes.liveModel.inFlight?.length ?? 0,
+    } : null,
   } : null,
 }, null, 2));

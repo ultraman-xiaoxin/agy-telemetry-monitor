@@ -14,7 +14,13 @@ import { buildTelemetrySnapshotSync } from '../../core/aggregator.mjs';
 import { fetchConversationMetadata } from '../../core/conversation-enricher.mjs';
 import { findAppDataDirs, listTranscriptFiles, resolvePluginDataDir, safeStat } from '../../core/paths.mjs';
 import { DEFAULT_MODEL_CATALOG, loadConfig, saveConfig } from '../../core/pricing.mjs';
-import { getProcessTelemetry, readProxyEnvDiagnostics } from '../../core/process-monitor.mjs';
+import {
+  enrichProcessTelemetryWithLiveModel,
+  getProcessTelemetry,
+  readProxyEnvDiagnostics,
+} from '../../core/process-monitor.mjs';
+import { resolveRuntimeLiveModelSummary } from '../../core/live-model.mjs';
+import { resolveHooksEventsPath } from '../../core/hooks-store.mjs';
 import { hydrateTranscriptIndex } from '../../core/transcript-parser.mjs';
 import {
   getInstalledThemePack,
@@ -316,7 +322,8 @@ export async function createTelemetrySidecar(options = {}) {
     for (const f of files) {
       filesSig += `|${f.conversationId}:${f.mtimeMs}:${f.size}`;
     }
-    const hooksSt = safeStat(join(dataDir, 'hooks_events.jsonl'));
+    const hooksPath = resolveHooksEventsPath(dataDir, dirs);
+    const hooksSt = hooksPath ? safeStat(hooksPath) : null;
     const cfgSt = safeStat(join(dataDir, 'config.json'));
     const minuteBucket = Math.floor(Date.now() / 60_000);
     return [
@@ -335,7 +342,7 @@ export async function createTelemetrySidecar(options = {}) {
   const refreshProcessesBg = () => {
     if (procRefreshing) return Promise.resolve();
     procRefreshing = true;
-    return getProcessTelemetry(processOptions)
+    return getProcessTelemetry({ ...(processOptions || {}), includeLiveModel: false })
       .then((res) => {
         cachedProcesses = res;
         processesVersion += 1;
@@ -536,6 +543,7 @@ export async function createTelemetrySidecar(options = {}) {
       ? {
           processCount: snapshot.processes.processCount,
           totalMemoryMB: snapshot.processes.totalMemoryMB,
+          liveModel: snapshot.processes.liveModel,
           processes: snapshot.processes.processes,
           proxyEnv: snapshot.processes.proxyEnv,
         }
@@ -577,9 +585,14 @@ export async function createTelemetrySidecar(options = {}) {
     };
   }, 'GET');
 
-  app.api('/api/processes', () => {
+  app.api('/api/processes', (data = {}) => {
     refreshProcessesBg();
-    return cachedProcesses;
+    const liveModel = resolveRuntimeLiveModelSummary({
+      dataDir,
+      appDataDirs,
+      activeConversationId: data.conversationId || app.config?.conversationId || '',
+    });
+    return enrichProcessTelemetryWithLiveModel(cachedProcesses, liveModel);
   }, 'GET');
 
   app.api('/api/export', (data = {}) => {

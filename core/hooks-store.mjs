@@ -36,15 +36,41 @@ export function appendHookEvent(dataDir, event) {
 }
 
 /**
+ * Resolve the read-only path to `hooks_events.jsonl`.
+ * Prefers `<dataDir>/hooks_events.jsonl`; if absent, checks `<appDataDir>/plugin_data/agy-telemetry-monitor/hooks_events.jsonl`
+ * within the provided `appDataDirs` so standalone previews and generic MCP clients still read live AGY hooks safely.
+ * @param {string | null | undefined} dataDir
+ * @param {string[] | null | undefined} [appDataDirs]
+ * @returns {string | null}
+ */
+export function resolveHooksEventsPath(dataDir, appDataDirs = null) {
+  if (dataDir) {
+    const primary = join(dataDir, 'hooks_events.jsonl');
+    const st = safeStat(primary);
+    if (st && st.isFile) return primary;
+  }
+  if (Array.isArray(appDataDirs)) {
+    for (const appDir of appDataDirs) {
+      if (!appDir || typeof appDir !== 'string') continue;
+      const candidate = join(appDir, 'plugin_data', 'agy-telemetry-monitor', 'hooks_events.jsonl');
+      const st = safeStat(candidate);
+      if (st && st.isFile) return candidate;
+    }
+  }
+  return dataDir ? join(dataDir, 'hooks_events.jsonl') : null;
+}
+
+/**
  * Read up to `limit` recent hook events and derive per-conversation runtime status.
  * Uses (mtimeMs, size, limit) caching to avoid redundant disk reads during polling.
  * @param {string} dataDir
- * @param {number} limit
+ * @param {number} [limit]
+ * @param {string[] | null | undefined} [appDataDirs]
  */
-export function readHookEvents(dataDir, limit = 5000) {
-  const empty = { events: [], byConversation: {}, totalEvents: 0, quotaEvents: [] };
-  if (!dataDir) return empty;
-  const filePath = join(dataDir, 'hooks_events.jsonl');
+export function readHookEvents(dataDir, limit = 5000, appDataDirs = null) {
+  const empty = { events: [], byConversation: {}, totalEvents: 0, quotaEvents: [], latestGlobalModel: null };
+  const filePath = resolveHooksEventsPath(dataDir, appDataDirs);
+  if (!filePath) return empty;
   const st = safeStat(filePath);
   if (!st || !st.isFile) {
     hooksReadCache.delete(filePath);
@@ -68,6 +94,7 @@ export function readHookEvents(dataDir, limit = 5000) {
   const byConversation = {};
   const pendingByConv = new Map();
   const quotaEvents = [];
+  let latestGlobalModel = null;
 
   for (const line of sliced) {
     let ev;
@@ -81,6 +108,20 @@ export function readHookEvents(dataDir, limit = 5000) {
 
     const cid = ev.conversationId;
     const evMs = typeof ev.ts === 'string' ? Date.parse(ev.ts) : NaN;
+    const cleanModelName = typeof ev.modelName === 'string' ? ev.modelName.trim() : '';
+    if (cleanModelName && cleanModelName.toLowerCase() !== 'unknown') {
+      const candidateMs = Number.isNaN(evMs) ? 0 : evMs;
+      if (!latestGlobalModel || candidateMs >= latestGlobalModel.ms) {
+        latestGlobalModel = {
+          modelName: cleanModelName,
+          ts: ev.ts || null,
+          ms: candidateMs,
+          conversationId: cid || null,
+          hookEventName: ev.hookEventName || null,
+          toolName: ev.toolName || null,
+        };
+      }
+    }
     if (cid) {
       if (!byConversation[cid]) {
         byConversation[cid] = {
@@ -89,6 +130,7 @@ export function readHookEvents(dataDir, limit = 5000) {
           lastTool: null,
           lastModel: null,
           lastModelTs: null,
+          lastModelEvent: null,
           lastTerminationReason: null,
           lastStopTs: null,
           lastStopMs: null,
@@ -103,9 +145,10 @@ export function readHookEvents(dataDir, limit = 5000) {
       state.lastEvent = ev.hookEventName || state.lastEvent;
       state.lastTs = ev.ts || state.lastTs;
       if (ev.toolName) state.lastTool = ev.toolName;
-      if (typeof ev.modelName === 'string' && ev.modelName.trim()) {
-        state.lastModel = ev.modelName.trim();
+      if (cleanModelName && cleanModelName.toLowerCase() !== 'unknown') {
+        state.lastModel = cleanModelName;
         state.lastModelTs = ev.ts || state.lastModelTs;
+        state.lastModelEvent = ev.hookEventName || state.lastModelEvent;
       }
 
       if (ev.hookEventName === 'PreInvocation') {
@@ -114,7 +157,7 @@ export function readHookEvents(dataDir, limit = 5000) {
           pendingByConv.set(cid, {
             startMs: evMs,
             startTs: ev.ts,
-            modelName: ev.modelName || null,
+            modelName: cleanModelName || state.lastModel || null,
             firstToolMs: null,
             hadTools: false,
           });
@@ -123,6 +166,9 @@ export function readHookEvents(dataDir, limit = 5000) {
         const pending = pendingByConv.get(cid);
         if (pending) {
           pending.hadTools = true;
+          if (cleanModelName && cleanModelName.toLowerCase() !== 'unknown') {
+            pending.modelName = cleanModelName;
+          }
           if (!pending.firstToolMs && !Number.isNaN(evMs)) {
             pending.firstToolMs = evMs;
           }
@@ -186,7 +232,15 @@ export function readHookEvents(dataDir, limit = 5000) {
     byConversation,
     totalEvents: events.length,
     quotaEvents,
+    latestGlobalModel,
   };
   hooksReadCache.set(filePath, { mtimeMs: st.mtimeMs, size: st.size, limit, result });
   return result;
+}
+
+/**
+ * Clear in-memory hooks read cache (for tests).
+ */
+export function clearHooksCache() {
+  hooksReadCache.clear();
 }

@@ -15,7 +15,7 @@ Query 参数：`conversationId?`, `scope` (`current` | `all`), `range` (`session
 - `heatmaps`: `{ daily (84 items), hourlyMatrix (7x24), insights: { activeDays, totalDays, currentStreakDays, avgDailyRequests, peakDay, peakHourLabel } }`
 - `models[]`: `{ model, label, requests, inputTokens, outputTokens, totalTokens, costUsd, sharePct, unitPricing: { key, inputPer1M, cacheReadPer1M, outputPer1M, source } }`
 - `hooksSummary`: `{ totalEvents, activeSessions, recentEvents }`
-- `processes`: `{ self, processes, processCount, totalMemoryMB, proxyEnv, sampledAt }`
+- `processes`: `{ self, liveModel: { model, label, displayName, source, sourceLabel, updatedAt, conversationId, isGenerating, inFlight, recentModels, provenanceNote }, processes: [{ name, pid, memoryMB, cpuSec, role, activeModel, activeModelLabel, activeModels, activeModelLabels, modelSource, isGenerating }], processCount, totalMemoryMB, proxyEnv, sampledAt }`
 - `config`: `${PLUGIN_DATA}/config.json` 当前配置（不含自定义单价覆盖）
 
 ---
@@ -42,7 +42,7 @@ Query 参数：`conversationId?`, `scope` (`current` | `all`), `range` (`session
 | :--- | :--- | :--- |
 | `agy_telemetry_summary` | `conversationId?`, `scope?`, `range?` | Token、官方参考费用、调用速率与进程数综合摘要 |
 | `agy_telemetry_calls` | `conversationId?`, `model?`, `limit?` | 实时 AI 调用流与进行中 Hook 状态 |
-| `agy_telemetry_processes` | `{}` | 允许列表本地进程资源、插件自检及脱敏代理环境变量 |
+| `agy_telemetry_processes` | `conversationId?` | 允许列表本地进程资源、AGY 进程关联实时运行模型、插件自检及脱敏代理环境变量 |
 | `agy_telemetry_heatmap` | `range?` | 84 天热力图、7×24 矩阵与高峰/连击洞察 |
 | `agy_telemetry_cost` | `range?`, `currency?` | 按模型汇总基于官方 API 公开定价的参考估算费用 |
 | `agy_telemetry_proxy_assistant` | `{}` | 合规免 TUN 代理诊断、端口探测与启动命令生成 |

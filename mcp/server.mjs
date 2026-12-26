@@ -10,7 +10,7 @@ import { getProxyAssistantStatus } from '../core/proxy-assistant.mjs';
 
 const SERVER_INFO = {
   name: 'agy-telemetry-monitor',
-  version: '2.8.1',
+  version: '2.8.2',
 };
 
 const PROTOCOL_VERSION = '2024-11-05';
@@ -42,10 +42,12 @@ const TOOLS = [
   },
   {
     name: 'agy_telemetry_processes',
-    description: '只读查看允许列表内的本地开发/AI 相关进程资源占用、插件自检健康状态及当前进程标准代理环境变量诊断（不含流量劫持或客户端修改）。',
+    description: '只读查看允许列表内的本地开发/AI 相关进程资源占用、实时运行模型名（源自官方被动 Hook 与本地只读日志，零硬编码）、插件自检健康状态及当前进程标准代理环境变量诊断（不含流量劫持或客户端修改）。',
     inputSchema: {
       type: 'object',
-      properties: {},
+      properties: {
+        conversationId: { type: 'string', description: '可选：优先查看指定会话关联的实时模型' },
+      },
     },
   },
   {
@@ -133,8 +135,12 @@ async function handleToolCall(name, args = {}) {
     const cacheHitText = cache.cacheHitRatePct !== null && cache.cacheHitRatePct !== undefined
       ? `${cache.cacheHitRatePct}% (命中 ${formatNumber(cache.cacheReadTokens)} / 总输入 ${formatNumber(cache.effectiveInputTokens)} · ${cache.hitTurns}/${cache.totalTurns} 轮 · 约省 ${formatMoney(cache.cacheSavedUsd || 0, cur, rate)})`
       : '暂无足够输入样本';
-    const activeModelLine = snap.meta.activeModelLabel
-      ? `- **当前实时模型**: ${snap.meta.activeModelLabel}${snap.meta.activeModel && snap.meta.activeModel !== snap.meta.activeModelLabel ? ` (\`${snap.meta.activeModel}\`)` : ''}`
+    const liveModel = snap.processes?.liveModel || null;
+    const activeLabel = snap.meta.activeModelLabel || liveModel?.label || '';
+    const activeRaw = snap.meta.activeModel || liveModel?.model || '';
+    const activeSource = snap.meta.activeModelSourceLabel || liveModel?.sourceLabel || '';
+    const activeModelLine = activeLabel
+      ? `- **当前实时模型**: ${activeLabel}${activeRaw && activeRaw !== activeLabel ? ` (\`${activeRaw}\`)` : ''}${activeSource ? ` · 来源: ${activeSource}` : ''}`
       : null;
     const text = [
       `### AGY 监测摘要 (${SCOPE_LABELS[snap.meta.scope] || snap.meta.scope} / ${RANGE_LABELS[snap.meta.range] || snap.meta.range})`,
@@ -187,9 +193,22 @@ async function handleToolCall(name, args = {}) {
       return `| #${c.stepIndex}${subTag} | ${c.modelLabel} | ${formatNumber(c.inputTokens)} | ${hit} | ${formatNumber(c.outputTokens)} | ${formatNumber(c.totalTokens)} | ${tps} | ${c.tools.map((t) => t.name).join(', ') || '-'} |`;
     });
 
+    const inFlightLines = snap.inFlight.length
+      ? [
+          ...snap.inFlight.map((f) => {
+            const mText = f.modelLabel
+              ? `${f.modelLabel}${f.model && f.model !== f.modelLabel ? ` (\`${f.model}\`)` : ''}`
+              : (f.model ? `\`${f.model}\`` : '识别中');
+            const elapsed = f.elapsedSec !== null && f.elapsedSec !== undefined ? ` · 已耗时 ${f.elapsedSec}s` : '';
+            return `- **进行中**: ${f.conversationTitle} · 模型: ${mText} · ${f.lastTool || f.hookEventName || '模型调用中'}${elapsed}`;
+          }),
+          '',
+        ]
+      : [];
+
     const text = [
       `### 实时 AI 调用流 (进行中 ${snap.inFlight.length} 个 · 展示 ${filtered.length} 条)`,
-      '',
+      ...inFlightLines,
       '| 步骤 | 模型 | 输入 | 缓存命中 | 输出 | 总计 | 速率 | 工具调用 |',
       '| :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |',
       ...(rows.length ? rows : ['| - | 暂无记录 | 0 | - | 0 | 0 | - | - |']),
@@ -206,26 +225,70 @@ async function handleToolCall(name, args = {}) {
   }
 
   if (name === 'agy_telemetry_processes') {
-    const telemetry = await getProcessTelemetry();
+    const telemetry = await getProcessTelemetry({
+      dataDir: resolvePluginDataDir(),
+      appDataDirs,
+      activeConversationId: args.conversationId,
+      force: true,
+    });
+    const lm = telemetry.liveModel || null;
+    const formatProcModel = (p) => {
+      if (!p.activeModel && !p.activeModelLabel) return '-';
+      const labels = Array.isArray(p.activeModelLabels) && p.activeModelLabels.length
+        ? p.activeModelLabels
+        : [p.activeModelLabel || p.activeModel];
+      const raws = Array.isArray(p.activeModels) && p.activeModels.length
+        ? p.activeModels
+        : [p.activeModel].filter(Boolean);
+      if (labels.length > 1) {
+        return labels.map((lbl, idx) => {
+          const r = raws[idx];
+          return r && r !== lbl ? `${lbl} (\`${r}\`)` : lbl;
+        }).join(' / ');
+      }
+      const lbl = labels[0];
+      const raw = raws[0];
+      return raw && raw !== lbl ? `${lbl} (\`${raw}\`)` : lbl;
+    };
+
     const rows = telemetry.processes.slice(0, 15).map((p) =>
-      `| ${p.name} | ${p.pid} | ${p.memoryMB} MB | ${p.cpuSec !== null ? `${p.cpuSec} 秒` : '-'} |`
+      `| ${p.name} | ${p.pid} | ${formatProcModel(p)} | ${p.memoryMB} MB | ${p.cpuSec !== null ? `${p.cpuSec} 秒` : '-'} |`
     );
     const proxyLines = telemetry.proxyEnv.entries.length
       ? telemetry.proxyEnv.entries.map((e) => `- \`${e.name}\`: \`${e.value}\``)
       : ['- 当前进程未检测到 `HTTP_PROXY` / `HTTPS_PROXY` / `ALL_PROXY` 环境变量'];
 
+    const liveModelLine = lm?.model
+      ? `- **实时运行模型**: ${lm.label || lm.model}${lm.label && lm.label !== lm.model ? ` (\`${lm.model}\`)` : ''} · 状态: ${lm.isGenerating ? '生成中' : '待机'} · 来源: ${lm.sourceLabel || lm.source}${lm.updatedAt ? ` · 更新于 ${lm.updatedAt}` : ''}`
+      : '- **实时运行模型**: 暂未检测到活跃模型记录（等待被动 Hook 或本地会话日志）';
+
+    const inFlightLine = lm?.inFlight?.length
+      ? `- **进行中会话模型 (${lm.inFlight.length})**: ${lm.inFlight.map((f) => {
+          const lbl = f.label || f.model || '未知';
+          const rawPart = f.model && f.model !== lbl ? ` (\`${f.model}\`)` : '';
+          return `\`${String(f.conversationId || '').slice(0, 8)}\` → ${lbl}${rawPart}`;
+        }).join('；')}`
+      : null;
+
+    const recentModelsLine = lm?.recentModels?.length > 1
+      ? `- **近期活跃模型**: ${lm.recentModels.slice(0, 5).map((m) => `${m.label || m.model}${m.active ? ' [运行中]' : ''}`).join('、')}`
+      : null;
+
     const text = [
       `### 本地进程与合规代理诊断`,
+      liveModelLine,
+      ...(inFlightLine ? [inFlightLine] : []),
+      ...(recentModelsLine ? [recentModelsLine] : []),
       `- **插件自身健康**: PID ${telemetry.self.pid} · 常驻内存 ${telemetry.self.rssMB} MB · 堆内存 ${telemetry.self.heapUsedMB} MB · 已运行 ${telemetry.self.uptimeSec} 秒`,
       `- **允许列表进程**: 共 ${telemetry.processCount} 个 · 合计内存 ${telemetry.totalMemoryMB} MB`,
       '',
-      '| 进程名 | PID | 内存 | CPU |',
-      '| :--- | ---: | ---: | ---: |',
-      ...(rows.length ? rows : ['| - | - | 0 MB | - |']),
+      '| 进程名 | PID | 关联实时模型 | 内存 | CPU |',
+      '| :--- | ---: | :--- | ---: | ---: |',
+      ...(rows.length ? rows : ['| - | - | - | 0 MB | - |']),
       '',
       '#### 代理环境变量只读诊断',
       ...proxyLines,
-      `> ${telemetry.proxyEnv.complianceNote}`,
+      `> ${lm?.provenanceNote || telemetry.proxyEnv.complianceNote}`,
     ].join('\n');
 
     return {

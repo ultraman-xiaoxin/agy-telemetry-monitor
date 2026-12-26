@@ -48,6 +48,32 @@ test('matchModelSpec resolves official API pricing for Gemini 4, 3.x, 2.5, and C
   assert.equal(futureModel.key, 'default');
   assert.equal(futureModel.label, 'Gemini 5 Lithium (XHigh)');
 
+  // Newer variants matching a family pricing prefix must NEVER be clobbered by hardcoded catalog labels
+  const opus6 = matchModelSpec('claude-opus-6-high');
+  assert.equal(opus6.key, 'claude-opus');
+  assert.equal(opus6.label, 'Claude Opus 6 (High)');
+
+  const sonnet46 = matchModelSpec('claude-sonnet-4-6-medium');
+  assert.equal(sonnet46.key, 'claude-sonnet');
+  assert.equal(sonnet46.label, 'Claude Sonnet 4.6 (Medium)');
+
+  const gpt4oMini = matchModelSpec('gpt-4o-mini');
+  assert.equal(gpt4oMini.key, 'gpt-4o');
+  assert.equal(gpt4oMini.label, 'GPT-4o Mini');
+
+  const neonUltra = matchModelSpec('gemini-4-neon-ultra-xhigh');
+  assert.equal(neonUltra.key, 'gemini-4-neon');
+  assert.equal(neonUltra.label, 'Gemini 4 Neon Ultra (XHigh)');
+
+  const flashLite = matchModelSpec('gemini-2.5-flash-lite');
+  assert.equal(flashLite.label, 'Gemini 2.5 Flash-Lite');
+
+  const orchNeon = matchModelSpec('orchestrator-neon');
+  assert.equal(orchNeon.label, 'Orchestrator (Neon)');
+
+  const deepseek = matchModelSpec('deepseek-v4-pro');
+  assert.equal(deepseek.label, 'DeepSeek V4 Pro');
+
   // Human-readable model names from <USER_SETTINGS_CHANGE> resolve pricing & preserve label
   const settingsHelium = matchModelSpec('Gemini Helium (High)');
   assert.equal(settingsHelium.key, 'gemini-helium');

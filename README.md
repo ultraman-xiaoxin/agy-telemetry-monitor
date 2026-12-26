@@ -1,4 +1,4 @@
-# AGY 监测面板 (`agy-telemetry-monitor` v2.8.1)
+# AGY 监测面板 (`agy-telemetry-monitor` v2.8.2)
 
 **Official-compliant local read-only MCP server, telemetry monitor, and Non-TUN proxy assistant for Google Antigravity (AGY).**
 
@@ -9,6 +9,12 @@
 ---
 
 ## v2.8.x 变更说明
+
+- **进程监视实时模型名动态识别（零硬编码、零客户端修改）**：
+  - `agy_telemetry_processes` MCP 工具、`/api/processes` 接口及面板「调用与进程 → 本地只读进程监视器」新增**实时运行模型**归属展示：仅基于官方被动生命周期 Hook（`PreInvocation` / `PostToolUse` / `PostInvocation` / `SessionStart` / `Stop`）与本地只读 `transcript.jsonl` 动态解析当前 AGY 运行时（`Antigravity` / `language_server`）正在使用的真实模型名与并发子会话模型，无需等待 5 秒进程轮询缓存，且绝不读取进程命令行或内存。
+  - 修复历史模型定价表前缀匹配覆盖新模型版本/变体名的问题（如 `claude-opus-6-high`、`claude-sonnet-4-6-medium`、`gpt-4o-mini` 等均严格按实时模型字符串动态呈现，不再被预置目录名截断），并修复 `<USER_SETTINGS_CHANGE>` 中含小数点版本号（如 `Claude Opus 5.5 (High)`、`Gemini 3.1 Pro`）被句号截断的问题。
+- **De-AI UI 对比度与宿主前景色隔离修复**：
+  - 修复 AGY 宿主处于深色/自定义主题且插件手动设为浅色模式时，宿主 `/preload.js` 注入的 `body` 浅色前景穿透进表格 `td` 导致文字发淡、几乎不可见的问题；在 `.bento-shell`、卡片、表格、代码预览与列表容器显式建立文字色彩隔离，并将浅色/深色中性灰阶提升至 WCAG AA 清晰可读标准（`#111827` / `#4B5563` / `#6B7280`）。
 
 - **实时模型名称识别与动态格式化（支持 `Gemini Helium` 及后续新增模型）**：
   - 按时间戳综合读取 `PLANNER_RESPONSE.model`、会话内 `<USER_SETTINGS_CHANGE>` 模型切换记录及 `PreInvocation` / `PostInvocation` 被动 Hook 中的 `modelName`，切换模型（例如从 Hydrogen 切换至 `Gemini Helium`）后在顶栏「**当前模型**」徽章、实时调用流与模型消耗分布中同步更新，并自动补全缺失 `model` 字段的历史轮次。
@@ -41,7 +47,7 @@
 ### 2. 实时 AI 调用流与本地进程监视器
 
 - **实时 AI 调用流**：按时间倒序追踪本地模型调用轨迹，支持模型筛选、关键词检索、`PreInvocation` 进行中状态指示（含实时耗时秒数与子会话标签），并展示单轮 **缓存命中（%）** 状态徽章（悬停查看缓存读取 / 新输入明细）、输出 **速率 (`tok/s`)** 列与子会话角色徽标。
-- **本地只读进程监视器**：仅只读枚举允许列表内的本地相关进程（`antigravity`、`language_server`、`node`、`python`、`git`、`mcp`），展示 PID、工作集内存与 CPU 时间，并附带插件自检健康度。
+- **本地只读进程监视器**：仅只读枚举允许列表内的本地相关进程（`antigravity`、`language_server`、`node`、`python`、`git`、`mcp`），展示 PID、**AGY 进程关联实时模型**、工作集内存与 CPU 时间，并附带插件自检健康度与被动 Hook 实时模型标签。
 - **代理环境只读诊断与被动 Hook 记录**：脱敏读取标准代理环境变量与只读被动生命周期事件。
 
 ![实时 AI 调用流（含单轮缓存命中列）与本地进程监视器](./docs/images/monitor-calls-processes.png)

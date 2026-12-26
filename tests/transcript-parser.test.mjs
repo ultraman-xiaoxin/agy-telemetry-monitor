@@ -260,5 +260,30 @@ test('parseTranscriptText tracks real-time Model Selection changes and backfills
   assert.equal(parsed.turns[0].model, 'gemini-4-hydrogen-high');
   assert.equal(parsed.turns[1].model, 'gemini-helium-high');
   assert.equal(parsed.latestSettingsModel, 'gemini-helium-high');
+  assert.equal(parsed.latestSettingsDisplayName, 'Gemini Helium (High)');
   assert.equal(parsed.latestModel, 'gemini-helium-high');
+});
+
+test('parseTranscriptText preserves decimal versions and latest change in <USER_SETTINGS_CHANGE>', () => {
+  const lines = [
+    JSON.stringify({
+      step_index: 0,
+      type: 'USER_INPUT',
+      created_at: '2026-12-26T10:00:00Z',
+      content: [
+        '<USER_REQUEST>Test decimal version models</USER_REQUEST>',
+        '<USER_SETTINGS_CHANGE>',
+        'The user changed setting `Model Selection` from None to Claude Opus 5.5 (High). No need to comment on this change.',
+        '</USER_SETTINGS_CHANGE>',
+        '<USER_SETTINGS_CHANGE>',
+        'The user changed setting `Model Selection` from Claude Opus 5.5 (High) to Gemini 3.1 Pro (Medium). No need to comment.',
+        '</USER_SETTINGS_CHANGE>',
+      ].join('\n'),
+    }),
+  ].join('\n');
+
+  const parsed = parseTranscriptText(lines, 'conv-decimal');
+  assert.equal(parsed.latestSettingsModel, 'gemini-3-1-pro-medium');
+  assert.equal(parsed.latestSettingsDisplayName, 'Gemini 3.1 Pro (Medium)');
+  assert.equal(parsed.latestModel, 'gemini-3-1-pro-medium');
 });

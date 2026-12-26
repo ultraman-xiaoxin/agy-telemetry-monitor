@@ -7,6 +7,7 @@
  */
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { attachLiveModelToProcesses, resolveRuntimeLiveModelSummary } from './live-model.mjs';
 
 const defaultExecFileAsync = promisify(execFile);
 
@@ -60,7 +61,7 @@ export function readProxyEnvDiagnostics(env = process.env) {
   return {
     hasProxyEnv: entries.length > 0,
     entries,
-    complianceNote: '仅只读检查标准代理环境变量；已按 AGY 官方协议合规原则放弃代理免 TUN / MITM 流量劫持',
+    complianceNote: '仅只读检查标准代理环境变量；严守 AGY 官方协议（零客户端修改、零 DLL 注入、零 MITM 流量劫持）',
   };
 }
 
@@ -145,13 +146,62 @@ export async function listAllowedProcesses(options = {}) {
 }
 
 /**
- * Gather combined read-only plugin self-health, allowlisted processes, and proxy diagnostics.
- * @param {{ execFileAsync?: Function, platform?: string, env?: Record<string, string | undefined>, force?: boolean }} options
+ * Return a fresh copy of process telemetry annotated with the latest real-time model summary
+ * without mutating the underlying cached OS process snapshot.
+ * @param {Record<string, any> | null | undefined} telemetry
+ * @param {ReturnType<typeof resolveRuntimeLiveModelSummary> | null | undefined} liveModel
+ */
+export function enrichProcessTelemetryWithLiveModel(telemetry, liveModel) {
+  if (!telemetry || typeof telemetry !== 'object') return telemetry;
+  const selfPid = telemetry.self?.pid || process.pid;
+  const enrichedProcesses = attachLiveModelToProcesses(telemetry.processes || [], liveModel, selfPid);
+  return {
+    ...telemetry,
+    liveModel: liveModel || null,
+    processes: enrichedProcesses,
+  };
+}
+
+/**
+ * Gather combined read-only plugin self-health, allowlisted processes, real-time AGY model info,
+ * and proxy diagnostics.
+ * @param {{
+ *   execFileAsync?: Function,
+ *   platform?: string,
+ *   env?: Record<string, string | undefined>,
+ *   force?: boolean,
+ *   dataDir?: string,
+ *   appDataDirs?: string[],
+ *   activeConversationId?: string,
+ *   includeLiveModel?: boolean,
+ *   liveModel?: Record<string, any> | null,
+ *   nowMs?: number,
+ * }} options
  */
 export async function getProcessTelemetry(options = {}) {
   const mem = process.memoryUsage();
-  const processes = await listAllowedProcesses(options);
-  const totalMemoryMB = Math.round(processes.reduce((sum, p) => sum + (p.memoryMB || 0), 0) * 10) / 10;
+  const rawProcesses = await listAllowedProcesses(options);
+  const totalMemoryMB = Math.round(rawProcesses.reduce((sum, p) => sum + (p.memoryMB || 0), 0) * 10) / 10;
+
+  let liveModel = null;
+  if (options.includeLiveModel !== false && options.liveModel !== null) {
+    if (options.liveModel && typeof options.liveModel === 'object') {
+      liveModel = options.liveModel;
+    } else {
+      try {
+        liveModel = resolveRuntimeLiveModelSummary({
+          dataDir: options.dataDir,
+          appDataDirs: options.appDataDirs,
+          activeConversationId: options.activeConversationId,
+          nowMs: options.nowMs,
+        });
+      } catch {
+        liveModel = null;
+      }
+    }
+  }
+
+  const processes = attachLiveModelToProcesses(rawProcesses.slice(0, 30), liveModel, process.pid);
 
   return {
     self: {
@@ -162,8 +212,9 @@ export async function getProcessTelemetry(options = {}) {
       nodeVersion: process.version,
       platform: options.platform || process.platform,
     },
-    processes: processes.slice(0, 30),
-    processCount: processes.length,
+    liveModel,
+    processes,
+    processCount: rawProcesses.length,
     totalMemoryMB,
     proxyEnv: readProxyEnvDiagnostics(options.env),
     sampledAt: new Date().toISOString(),

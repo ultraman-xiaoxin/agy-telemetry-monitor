@@ -421,6 +421,10 @@ const WORD_CASING = {
   gemini: 'Gemini',
   claude: 'Claude',
   gpt: 'GPT',
+  deepseek: 'DeepSeek',
+  qwen: 'Qwen',
+  llama: 'Llama',
+  mistral: 'Mistral',
   o1: 'o1',
   o3: 'o3',
   o4: 'o4',
@@ -433,35 +437,47 @@ const WORD_CASING = {
   boron: 'Boron',
   oxygen: 'Oxygen',
   nitrogen: 'Nitrogen',
+  xenon: 'Xenon',
+  krypton: 'Krypton',
   pro: 'Pro',
   flash: 'Flash',
   ultra: 'Ultra',
   opus: 'Opus',
   sonnet: 'Sonnet',
   haiku: 'Haiku',
+  codex: 'Codex',
+  thinking: 'Thinking',
   orchestrator: 'Orchestrator',
   tiered: 'Tiered',
   preview: 'Preview',
   exp: 'Exp',
+  mini: 'Mini',
+  lite: 'Lite',
+  nano: 'Nano',
+  turbo: 'Turbo',
+  max: 'Max',
+  fast: 'Fast',
 };
 
 function titleCaseModelToken(tok) {
   const lower = tok.toLowerCase();
   if (WORD_CASING[lower]) return WORD_CASING[lower];
   if (/^\d+(?:\.\d+)*$/.test(tok)) return tok;
+  if (/^\d+(?:\.\d+)*[a-z]$/i.test(tok)) return tok.toLowerCase();
+  if (/^v\d+(?:\.\d+)*$/i.test(tok)) return `V${tok.slice(1)}`;
   if (/^gpt\d/i.test(tok)) return tok.toUpperCase();
   return tok.charAt(0).toUpperCase() + tok.slice(1).toLowerCase();
 }
 
 /**
  * Dynamically format any raw AGY model ID (or human-readable settings model name)
- * into a clean, accurate real-time display label, preserving tier/effort variants
- * and gracefully supporting newly released models without hardcoding.
+ * into a clean, accurate real-time display label directly from the live model string.
+ * Never overwrites or truncates real-time versions/variants with hardcoded catalog names.
  * @param {string} rawModelId
- * @param {string | null} [baseSpecLabel]
- * @param {boolean} [isDefault]
+ * @param {string | null} [_baseSpecLabel]
+ * @param {boolean} [_isDefault]
  */
-export function formatModelDisplayName(rawModelId, baseSpecLabel = null, isDefault = false) {
+export function formatModelDisplayName(rawModelId, _baseSpecLabel = null, _isDefault = false) {
   const raw = String(rawModelId || '').trim();
   if (!raw || raw.toLowerCase() === 'unknown') {
     return '未知模型 (估算)';
@@ -480,7 +496,7 @@ export function formatModelDisplayName(rawModelId, baseSpecLabel = null, isDefau
     .split('-')
     .filter(Boolean);
 
-  if (!tokens.length) return baseSpecLabel || '未知模型 (估算)';
+  if (!tokens.length) return '未知模型 (估算)';
 
   // Extract trailing effort/tier qualifier (e.g. "tiered-high", "xhigh", "high", "medium", "low")
   let suffix = '';
@@ -495,17 +511,35 @@ export function formatModelDisplayName(rawModelId, baseSpecLabel = null, isDefau
     coreTokens = tokens.slice(0, -1);
   }
 
-  if (!isDefault && baseSpecLabel) {
-    return suffix && !baseSpecLabel.includes(`(${suffix})`)
-      ? `${baseSpecLabel} (${suffix})`
-      : baseSpecLabel;
+  // Format Orchestrator (<Codename>) cleanly when given `orchestrator-neon` / `orchestrator-carbon`
+  if (coreTokens.length === 2 && coreTokens[0].toLowerCase() === 'orchestrator') {
+    const baseName = `Orchestrator (${titleCaseModelToken(coreTokens[1])})`;
+    return suffix ? `${baseName} (${suffix})` : baseName;
   }
 
-  // Merge adjacent single-digit version pairs like ["5", "5"] -> "5.5" after a model name
+  // Dynamically assemble model tokens while preserving versions & variants verbatim
   const formatted = [];
   for (let i = 0; i < coreTokens.length; i += 1) {
     const cur = coreTokens[i];
     const next = coreTokens[i + 1];
+    const curLower = cur.toLowerCase();
+    const nextLower = next ? next.toLowerCase() : '';
+
+    // `gpt` + `4o` / `4` / `5.2` -> `GPT-4o` / `GPT-5.2`
+    if (curLower === 'gpt' && next && /^\d+(?:\.\d+)*[a-z]?$/i.test(next)) {
+      formatted.push(`GPT-${next.toLowerCase()}`);
+      i += 1;
+      continue;
+    }
+
+    // `flash` + `lite` -> `Flash-Lite`
+    if (curLower === 'flash' && nextLower === 'lite') {
+      formatted.push('Flash-Lite');
+      i += 1;
+      continue;
+    }
+
+    // Merge adjacent single-digit version pairs like ["5", "5"] -> "5.5" after a model name
     if (
       formatted.length > 0 &&
       /^\d+$/.test(cur) &&

@@ -12,7 +12,7 @@ const QUOTA_RE = /RESOURCE_EXHAUSTED|quota|\b429\b|rate.?limit|MAX_TOKEN_BUDGET_
 const ERROR_RE = /Encountered error|Command exited with code (?!0\b)\d+|HTTP Error \d{3}/i;
 const FAST_GENERIC_TYPE_RE = /"type"\s*:\s*"GENERIC"/;
 const FAST_CREATED_AT_RE = /"created_at"\s*:\s*"([^"]+)"/;
-const MODEL_SELECTION_CHANGE_RE = /<USER_SETTINGS_CHANGE>[\s\S]*?Model Selection`?\s+from\s+[^\n]+?\s+to\s+([^.\n<]+)/i;
+const MODEL_SELECTION_CHANGE_RE = /<USER_SETTINGS_CHANGE>[\s\S]*?Model Selection`?\s+from\s+[^\r\n]+?\s+to\s+([^\r\n<]+?)(?:\.(?:\s|$|<)|[\r\n<]|$)/gi;
 
 function normalizeSettingsModelId(displayName) {
   const s = String(displayName || '').trim();
@@ -26,7 +26,7 @@ function normalizeSettingsModelId(displayName) {
     .replace(/^-|-$/g, '');
 }
 
-const TRANSCRIPT_INDEX_VERSION = 3;
+const TRANSCRIPT_INDEX_VERSION = 4;
 const TRANSCRIPT_INDEX_FILENAME = 'transcript_index_v1.json';
 
 const transcriptCache = new Map();
@@ -153,6 +153,7 @@ export function parseTranscriptText(text, conversationId) {
   let lastTimestamp = null;
   let pendingTimedTurn = null;
   let activeSettingsModel = null;
+  let activeSettingsDisplayName = null;
   let activeSettingsModelAt = null;
   let latestModel = null;
   let latestModelAt = null;
@@ -227,12 +228,12 @@ export function parseTranscriptText(text, conversationId) {
         const preview = extractPromptPreview(entry.content);
         if (preview) firstPrompt = firstPrompt && userInputs > 1 ? firstPrompt : preview;
         if (entry.content.includes('USER_SETTINGS_CHANGE')) {
-          const modelMatch = entry.content.match(MODEL_SELECTION_CHANGE_RE);
-          if (modelMatch && modelMatch[1]) {
-            const selectedModel = modelMatch[1].trim();
+          for (const modelMatch of entry.content.matchAll(MODEL_SELECTION_CHANGE_RE)) {
+            const selectedModel = String(modelMatch[1] || '').trim().replace(/\.$/, '').trim();
             if (selectedModel && selectedModel.toLowerCase() !== 'none') {
               const normalizedId = normalizeSettingsModelId(selectedModel) || selectedModel;
               activeSettingsModel = normalizedId;
+              activeSettingsDisplayName = selectedModel;
               activeSettingsModelAt = ts || lastTimestamp;
               latestModel = normalizedId;
               latestModelAt = ts || lastTimestamp;
@@ -391,6 +392,7 @@ export function parseTranscriptText(text, conversationId) {
     latestModel,
     latestModelAt,
     latestSettingsModel: activeSettingsModel,
+    latestSettingsDisplayName: activeSettingsDisplayName,
     latestSettingsModelAt: activeSettingsModelAt,
     turns,
     quotaEvents,

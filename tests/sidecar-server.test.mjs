@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTelemetrySidecar } from '../sidecars/telemetry_panel/main.mjs';
 import { clearTranscriptCache } from '../core/transcript-parser.mjs';
+import { appendHookEvent } from '../core/hooks-store.mjs';
 
 test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, export, and pricing config', async () => {
   clearTranscriptCache();
@@ -58,7 +59,10 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     processOptions: {
       platform: 'win32',
       execFileAsync: async () => ({
-        stdout: JSON.stringify([{ ProcessName: 'node', Id: 500, WorkingSet64: 104857600, CPU: 2.0 }]),
+        stdout: JSON.stringify([
+          { ProcessName: 'language_server', Id: 501, WorkingSet64: 209715200, CPU: 5.0 },
+          { ProcessName: 'node', Id: 500, WorkingSet64: 104857600, CPU: 2.0 },
+        ]),
       }),
       env: { HTTPS_PROXY: 'http://u:p@127.0.0.1:7890' },
     },
@@ -111,6 +115,8 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(css, /#282c34/i);
     assert.match(css, /#2c313c/i);
     assert.match(css, /#abb2bf/i);
+    assert.match(css, /--ink-secondary:\s*#4b5563/i);
+    assert.match(css, /\.bento-shell\s+td[\s\S]*?color:\s*var\(--ink-primary\)/);
     assert.match(css, /padding:\s*5px 7px/);
     assert.match(css, /dashed/);
     assert.match(css, /rgba\(16,\s*24,\s*40,\s*0\.03\)/);
@@ -156,14 +162,32 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.equal(t1.cache.status, 'high');
     assert.ok(t1.throughput && typeof t1.throughput === 'object');
     assert.ok(t1.activeSession && typeof t1.activeSession === 'object');
-    assert.equal(t1.processes.processCount, 1);
+    assert.equal(t1.processes.processCount, 2);
+    assert.equal(t1.processes.liveModel.model, 'gemini-4-pro');
+    assert.equal(t1.processes.liveModel.label, 'Gemini 4 Pro');
+    assert.equal(t1.processes.processes.find((p) => p.name === 'language_server')?.activeModel, 'gemini-4-pro');
+    assert.equal(t1.processes.processes.find((p) => p.name === 'node')?.activeModel, null);
     assert.equal(t1.processes.proxyEnv.entries[0].value, 'http://***:***@127.0.0.1:7890');
 
     const t2 = await (await fetch(`${base}/api/telemetry?etag=${t1.etag}`)).json();
     assert.equal(t2.unchanged, true);
 
     const procResp = await (await fetch(`${base}/api/processes`)).json();
-    assert.equal(procResp.processCount, 1);
+    assert.equal(procResp.processCount, 2);
+    assert.equal(procResp.liveModel.model, 'gemini-4-pro');
+
+    // Immediately reflects real-time model switches on /api/processes without waiting for OS process poll
+    appendHookEvent(dataDir, {
+      ts: new Date().toISOString(),
+      hookEventName: 'PreInvocation',
+      conversationId: convId,
+      modelName: 'gemini-7-krypton-high',
+    });
+    const procRespAfterSwitch = await (await fetch(`${base}/api/processes`)).json();
+    assert.equal(procRespAfterSwitch.liveModel.model, 'gemini-7-krypton-high');
+    assert.equal(procRespAfterSwitch.liveModel.label, 'Gemini 7 Krypton (High)');
+    assert.equal(procRespAfterSwitch.processes.find((p) => p.name === 'language_server')?.activeModel, 'gemini-7-krypton-high');
+    assert.equal(procRespAfterSwitch.processes.find((p) => p.name === 'node')?.activeModel, null);
 
     const csvResp = await fetch(`${base}/api/export?format=csv`);
     assert.equal(csvResp.status, 200);

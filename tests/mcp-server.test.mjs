@@ -22,6 +22,17 @@ test('mcp/server.mjs v2 handles initialize, tools/list, and all 5 v2 telemetry t
       JSON.stringify({ step_index: 0, type: 'USER_INPUT', created_at: '2026-12-04T08:00:00Z', content: 'Test MCP v2' }),
       JSON.stringify({ step_index: 1, type: 'PLANNER_RESPONSE', created_at: '2026-12-04T08:00:05Z', model: 'gemini-4-neon', input_tokens: 1000, cache_read_tokens: 4000, output_tokens: 200, tool_calls: [] }),
     ].join('\n'));
+    mkdirSync(dataDir, { recursive: true });
+    writeFileSync(
+      join(dataDir, 'hooks_events.jsonl'),
+      `${JSON.stringify({
+        ts: new Date().toISOString(),
+        hookEventName: 'PreInvocation',
+        conversationId: convId,
+        modelName: 'gemini-6-xenon-xhigh',
+      })}\n`,
+      'utf-8'
+    );
 
     const child = spawn(process.execPath, [MCP_SERVER], {
       env: {
@@ -64,7 +75,7 @@ test('mcp/server.mjs v2 handles initialize, tools/list, and all 5 v2 telemetry t
 
     assert.equal(responses.length, 8);
     const byId = Object.fromEntries(responses.map((r) => [r.id, r]));
-    assert.equal(byId[1].result.serverInfo.version, '2.8.1');
+    assert.equal(byId[1].result.serverInfo.version, '2.8.2');
     assert.deepEqual(
       byId[2].result.tools.map((t) => t.name),
       [
@@ -81,6 +92,11 @@ test('mcp/server.mjs v2 handles initialize, tools/list, and all 5 v2 telemetry t
     assert.match(byId[3].result.content[0].text, /80%/);
     assert.equal(byId[4].result.structuredContent.calls.length, 1);
     assert.ok(byId[5].result.structuredContent.self.pid > 0);
+    assert.equal(byId[5].result.structuredContent.liveModel.model, 'gemini-6-xenon-xhigh');
+    assert.equal(byId[5].result.structuredContent.liveModel.label, 'Gemini 6 Xenon (XHigh)');
+    assert.match(byId[5].result.content[0].text, /实时运行模型/);
+    assert.match(byId[5].result.content[0].text, /Gemini 6 Xenon \(XHigh\)/);
+    assert.match(byId[5].result.content[0].text, /关联实时模型/);
     assert.equal(byId[6].result.structuredContent.daily.length, 84);
     assert.equal(byId[7].result.structuredContent.currency, 'CNY');
     assert.equal(byId[7].result.structuredContent.cache.cacheHitRatePct, 80);

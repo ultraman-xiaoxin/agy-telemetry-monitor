@@ -1,5 +1,5 @@
 /*
- * AGY Telemetry Monitor — Crisp Light Bento & Segmented Data Aesthetic (v2.8.1)
+ * AGY Telemetry Monitor — Crisp Light Bento & Segmented Data Aesthetic (v2.8.2)
  *
  * Design System:
  * - Cool off-white canvas (#F6F7F9) with crisp white Bento cards (#FFFFFF, 1px #EAECEF, subtle 0 1px 2px rgba(16,24,40,0.03))
@@ -21,10 +21,10 @@
   --border-card: #eaecef;
   --border-dashed: #e5e7eb;
 
-  /* Ink Scale */
+  /* Ink Scale (WCAG AA compliant across #ffffff & #f2f4f7 surfaces) */
   --ink-primary: #111827;
-  --ink-secondary: #6b7280;
-  --ink-muted: #9ca3af;
+  --ink-secondary: #4b5563;
+  --ink-muted: #6b7280;
 
   /* Brand & Semantic Palette */
   --brand: #635bff;
@@ -83,6 +83,15 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
+  --bg-canvas: #f6f7f9;
+  --bg-card: #ffffff;
+  --bg-inset: #f2f4f7;
+  --bg-hover: #f3f4f6;
+  --border-card: #eaecef;
+  --border-dashed: #e5e7eb;
+  --ink-primary: #111827;
+  --ink-secondary: #4b5563;
+  --ink-muted: #6b7280;
 }
 
 :root[data-theme="paper"] {
@@ -94,8 +103,8 @@
   --border-card: rgba(228, 228, 231, 0.78);
   --border-dashed: #e4e4e7;
   --ink-primary: #18181b;
-  --ink-secondary: #52525b;
-  --ink-muted: #71717a;
+  --ink-secondary: #4b5563;
+  --ink-muted: #64646c;
   --shadow-card: none;
 }
 
@@ -112,7 +121,7 @@
 
     --ink-primary: #e6eaf0;
     --ink-secondary: #abb2bf;
-    --ink-muted: #7f848e;
+    --ink-muted: #939aa6;
 
     --brand: #7e77ff;
     --brand-soft: color-mix(in oklab, #7e77ff 16%, #282c34);
@@ -161,7 +170,7 @@
 
   --ink-primary: #e6eaf0;
   --ink-secondary: #abb2bf;
-  --ink-muted: #7f848e;
+  --ink-muted: #939aa6;
 
   --brand: #7e77ff;
   --brand-soft: color-mix(in oklab, #7e77ff 16%, #282c34);
@@ -171,6 +180,7 @@
   --sem-blue: #61afef;
   --sem-indigo: #7e77ff;
   --sem-emerald: #98c379;
+  --sem-teal: #56b6c2;
   --sem-rose: #e06c75;
 
   --pill-good-bg: rgba(152, 195, 121, 0.14);
@@ -263,7 +273,7 @@
   box-sizing: border-box;
 }
 
-body {
+:root body {
   container: shell / inline-size;
   margin: 0;
   background: var(--bg-canvas);
@@ -439,6 +449,7 @@ svg {
 }
 
 /* ---------- Crisp Light Bento Shell (@container) ---------- */
+/* Explicit color on shell/cards/tables shields against AGY host /preload.js body foreground bleed */
 .bento-shell {
   max-inline-size: 1440px;
   min-block-size: 100dvb;
@@ -446,6 +457,7 @@ svg {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   background: var(--bg-canvas);
+  color: var(--ink-primary);
 }
 
 .bento-sidebar {
@@ -1303,6 +1315,7 @@ svg {
 /* ---------- Unified MailPulse Bento Sheet (Single #FFFFFF Container) ---------- */
 .bento-sheet {
   background: var(--bg-card);
+  color: var(--ink-primary);
   border: 1px solid var(--border-card);
   border-radius: 14px;
   box-shadow: var(--shadow-card);
@@ -1722,6 +1735,7 @@ svg {
 
 .bento-card {
   background: var(--bg-card);
+  color: var(--ink-primary);
   border: 1px solid var(--border-card);
   border-radius: 14px;
   padding: 16px 20px;
@@ -2223,11 +2237,13 @@ svg {
   border-radius: 8px;
 }
 
+.bento-shell table,
 table {
   inline-size: 100%;
   border-collapse: separate;
   border-spacing: 0;
   font-size: 0.78125rem;
+  color: var(--ink-primary);
 }
 
 thead {
@@ -2240,18 +2256,64 @@ thead {
 th,
 td {
   text-align: start;
-  padding: 8px 10px;
+  padding: 9px 10px;
   border-block-end: 1px dashed var(--border-dashed);
   font-variant-numeric: tabular-nums;
   overflow-wrap: break-word;
+  vertical-align: middle;
 }
 
+.bento-shell th,
 th {
   color: var(--ink-secondary);
-  font-weight: 500;
+  font-weight: 600;
   font-size: 0.6875rem;
+  letter-spacing: 0.01em;
   text-wrap: balance;
   border-block-end: 1px solid var(--border-card);
+  white-space: nowrap;
+}
+
+.bento-shell td,
+td {
+  color: var(--ink-primary);
+  line-height: 1.45;
+}
+
+.bento-shell td[data-numeric="true"] {
+  white-space: nowrap;
+  font-weight: 500;
+}
+
+.bento-shell td:first-child {
+  white-space: nowrap;
+}
+
+#call-stream-table td:nth-child(3) {
+  min-inline-size: 142px;
+}
+
+#process-list-table .pill {
+  white-space: nowrap;
+  max-inline-size: 196px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+td strong {
+  color: var(--ink-primary);
+  font-weight: 600;
+}
+
+td .hint {
+  color: var(--ink-secondary);
+}
+
+.bento-shell code,
+.bento-shell pre {
+  color: var(--ink-primary);
 }
 
 tbody tr {
@@ -2303,6 +2365,7 @@ tr.clickable {
   padding: 11px 12px;
   border-radius: 8px;
   background: var(--bg-inset);
+  color: var(--ink-primary);
 }
 
 .proxy-row {
@@ -2310,6 +2373,7 @@ tr.clickable {
   justify-content: space-between;
   gap: 8px;
   font-size: 0.75rem;
+  color: var(--ink-primary);
 }
 
 .hooks-list,
@@ -2328,6 +2392,7 @@ tr.clickable {
   padding: 8px 10px;
   border-radius: 8px;
   background: var(--bg-inset);
+  color: var(--ink-primary);
   font-size: 0.75rem;
 }
 
@@ -2582,6 +2647,7 @@ tr.clickable {
   padding: 11px 12px;
   border-radius: 8px;
   background: var(--bg-inset);
+  color: var(--ink-primary);
   font-size: 0.6875rem;
   line-height: 1.55;
   max-block-size: 250px;

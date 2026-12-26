@@ -1134,9 +1134,19 @@
 
     const modelSel = $('#call-model-filter');
     const prevModel = state.callModel;
-    const distinctModels = [...new Set(calls.map((c) => c.model))].filter(Boolean);
+    const modelLabelById = new Map();
+    for (const c of calls) {
+      if (c.model && !modelLabelById.has(c.model)) {
+        modelLabelById.set(c.model, c.modelLabel || c.model);
+      }
+    }
+    const distinctModels = [...modelLabelById.keys()];
     modelSel.innerHTML = '<option value="">全部模型</option>' +
-      distinctModels.map((m) => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+      distinctModels.map((m) => {
+        const lbl = modelLabelById.get(m);
+        const text = lbl && lbl !== m ? `${lbl} (${m})` : m;
+        return `<option value="${esc(m)}">${esc(text)}</option>`;
+      }).join('');
     if (prevModel && distinctModels.includes(prevModel)) modelSel.value = prevModel;
 
     $('#inflight-banner').innerHTML = inFlight.map((f) => `
@@ -1172,7 +1182,10 @@
               <tr>
                 <td class="mono">${fmtTime(c.createdAt)}</td>
                 <td>${c.isSubSession ? `<span class="pill info">${esc(c.agentRole || '子会话')}</span> ` : ''}${esc(c.conversationTitle)} <span class="hint mono">#${c.stepIndex}</span></td>
-                <td class="mono">${esc(c.model)}</td>
+                <td>
+                  <strong>${esc(c.modelLabel || c.model)}</strong>
+                  ${c.modelLabel && c.modelLabel !== c.model ? `<div class="hint mono">${esc(c.model)}</div>` : ''}
+                </td>
                 <td data-numeric="true">${fmtCompact(c.inputTokens)}</td>
                 <td class="mono" data-numeric="true">${hitHtml}</td>
                 <td data-numeric="true">${fmtCompact(c.outputTokens)}</td>
@@ -1190,8 +1203,16 @@
 
     const proc = snap.processes;
     if (proc) {
-      $('#proc-summary-hint').textContent = `匹配 ${proc.processCount} 个进程 · 合计 ${proc.totalMemoryMB} MB · ${fmtTime(proc.sampledAt)}`;
+      const lm = proc.liveModel || null;
+      const liveHintPart = lm?.label
+        ? ` · 实时模型 ${lm.label}${lm.isGenerating ? ' (生成中)' : ''}`
+        : '';
+      $('#proc-summary-hint').textContent = `匹配 ${proc.processCount} 个进程 · 合计 ${proc.totalMemoryMB} MB${liveHintPart} · ${fmtTime(proc.sampledAt)}`;
+      const liveModelPillHtml = lm?.label
+        ? `<span class="pill ${lm.isGenerating ? 'good' : 'info'}" title="${esc(`原始 ID: ${lm.model || '-'} · 来源: ${lm.sourceLabel || lm.source || '-'}${lm.updatedAt ? ` · 更新于 ${fmtTime(lm.updatedAt)}` : ''}`)}">实时模型: ${esc(lm.label)}${lm.isGenerating ? ' · 生成中' : ''}</span>`
+        : '';
       $('#self-health-pills').innerHTML = `
+        ${liveModelPillHtml}
         <span class="pill info">插件 PID ${proc.self.pid}</span>
         <span class="pill">常驻内存 ${proc.self.rssMB} MB</span>
         <span class="pill">堆内存 ${proc.self.heapUsedMB} MB</span>
@@ -1200,16 +1221,28 @@
       `;
       $('#process-list-table').innerHTML = proc.processes.length
         ? `<table>
-            <thead><tr><th>进程名</th><th data-numeric="true">PID</th><th data-numeric="true">工作集内存</th><th data-numeric="true">CPU 时间</th></tr></thead>
+            <thead><tr><th>进程名</th><th data-numeric="true">PID</th><th>实时模型</th><th data-numeric="true">工作集内存</th><th data-numeric="true">CPU 时间</th></tr></thead>
             <tbody>
-              ${proc.processes.map((p) => `
+              ${proc.processes.map((p) => {
+                const labels = Array.isArray(p.activeModelLabels) && p.activeModelLabels.length
+                  ? p.activeModelLabels
+                  : (p.activeModelLabel ? [p.activeModelLabel] : []);
+                const raws = Array.isArray(p.activeModels) && p.activeModels.length
+                  ? p.activeModels
+                  : (p.activeModel ? [p.activeModel] : []);
+                const modelCell = labels.length
+                  ? `<span class="pill ${p.isGenerating ? 'good' : 'info'}" title="${esc(`原始 ID: ${raws.join(', ')}${p.modelSourceLabel ? ` · 来源: ${p.modelSourceLabel}` : ''}`)}">${esc(labels[0])}${labels.length > 1 ? ` +${labels.length - 1}` : ''}</span>`
+                  : '<span class="hint">-</span>';
+                return `
                 <tr>
                   <td class="mono"><strong>${esc(p.name)}</strong></td>
                   <td class="mono" data-numeric="true">${p.pid}</td>
+                  <td>${modelCell}</td>
                   <td class="mono" data-numeric="true">${p.memoryMB} MB</td>
                   <td class="mono" data-numeric="true">${p.cpuSec !== null ? `${p.cpuSec} 秒` : '-'}</td>
                 </tr>
-              `).join('')}
+              `;
+              }).join('')}
             </tbody>
           </table>`
         : '<div class="empty-state">当前未检测到匹配允许列表的活跃进程</div>';
@@ -1217,6 +1250,7 @@
       const pe = proc.proxyEnv;
       $('#proxy-env-box').innerHTML = `
         <div class="hint">${esc(pe.complianceNote)}</div>
+        ${lm?.provenanceNote ? `<div class="hint" style="margin-block-start:4px">${esc(lm.provenanceNote)}</div>` : ''}
         ${pe.entries.length
           ? pe.entries.map((e) => `<div class="proxy-row"><span class="mono"><strong>${esc(e.name)}</strong></span><span class="mono">${esc(e.value)}</span></div>`).join('')
           : '<div class="hint">当前进程未配置 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY 环境变量</div>'}
@@ -1226,12 +1260,18 @@
     const hs = snap.hooksSummary || { totalEvents: 0, recentEvents: [] };
     $('#hook-events-hint').textContent = `累计 ${hs.totalEvents} 条事件`;
     $('#hooks-recent-list').innerHTML = hs.recentEvents.length
-      ? hs.recentEvents.slice(0, 8).map((ev) => `
+      ? hs.recentEvents.slice(0, 8).map((ev) => {
+          const evModelText = ev.modelLabel || ev.modelName || '';
+          const evModelPill = evModelText
+            ? ` <span class="pill" title="${esc(ev.modelName || evModelText)}">${esc(evModelText)}</span>`
+            : '';
+          return `
           <div class="hook-row">
-            <span class="mono"><strong>${esc(HOOK_EVENT_LABELS[ev.hookEventName] || ev.hookEventName)}</strong> ${ev.toolName ? `(${esc(ev.toolName)})` : ''}</span>
+            <span class="mono"><strong>${esc(HOOK_EVENT_LABELS[ev.hookEventName] || ev.hookEventName)}</strong> ${ev.toolName ? `(${esc(ev.toolName)})` : ''}${evModelPill}</span>
             <span class="mono hint">${fmtTime(ev.ts)}</span>
           </div>
-        `).join('')
+        `;
+        }).join('')
       : '<div class="empty-state">暂无被动生命周期事件记录</div>';
   }
 
@@ -1501,12 +1541,18 @@
 
     const modelPill = $('#active-model-pill');
     if (modelPill) {
-      const liveLabel = snap.meta?.activeModelLabel || snap.activeSession?.latestModelLabel || '';
-      const liveRaw = snap.meta?.activeModel || snap.activeSession?.latestModel || '';
+      const procLive = snap.processes?.liveModel || null;
+      const liveLabel = snap.meta?.activeModelLabel || snap.activeSession?.latestModelLabel || procLive?.label || '';
+      const liveRaw = snap.meta?.activeModel || snap.activeSession?.latestModel || procLive?.model || '';
+      const liveSource = snap.meta?.activeModelSourceLabel || procLive?.sourceLabel || '';
       if (liveLabel) {
         modelPill.hidden = false;
         modelPill.textContent = `当前模型: ${liveLabel}`;
-        modelPill.title = liveRaw && liveRaw !== liveLabel ? `实时识别模型: ${liveLabel} (${liveRaw})` : `实时识别模型: ${liveLabel}`;
+        const detailParts = [
+          liveRaw && liveRaw !== liveLabel ? `原始 ID: ${liveRaw}` : liveLabel,
+          liveSource ? `来源: ${liveSource}` : '',
+        ].filter(Boolean);
+        modelPill.title = `实时识别模型 (${detailParts.join(' · ')})`;
       } else {
         modelPill.hidden = true;
         modelPill.textContent = '';

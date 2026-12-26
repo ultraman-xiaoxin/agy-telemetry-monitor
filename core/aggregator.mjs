@@ -9,7 +9,12 @@ import { hydrateTranscriptIndex, parseTranscriptFile, schedulePersistTranscriptI
 import { calculateTurnCost, loadConfig, matchModelSpec } from './pricing.mjs';
 import { readHookEvents } from './hooks-store.mjs';
 import { fetchConversationMetadata } from './conversation-enricher.mjs';
-import { getProcessTelemetry } from './process-monitor.mjs';
+import { enrichProcessTelemetryWithLiveModel, getProcessTelemetry } from './process-monitor.mjs';
+import {
+  isLiveHookState,
+  resolveConversationLiveModel,
+  resolveRuntimeLiveModelSummary,
+} from './live-model.mjs';
 
 const RANGE_MS = {
   '24h': 24 * 60 * 60 * 1000,
@@ -33,54 +38,8 @@ function quantizeLevel(value, maxVal) {
   return 4;
 }
 
-const STALE_HOOK_MS = 10 * 60 * 1000;
-
-function isLiveHookState(hookState, nowMs) {
-  if (!hookState || hookState.fullyIdle !== false) return false;
-  const lastHookMs = hookState.lastTs ? Date.parse(hookState.lastTs) : NaN;
-  if (!Number.isNaN(lastHookMs) && nowMs - lastHookMs > STALE_HOOK_MS) {
-    return false;
-  }
-  return true;
-}
-
-function resolveLiveConversationModel(parsed, hookState, config) {
-  const candidates = [];
-  const pushCandidate = (model, ts, priority) => {
-    const clean = String(model || '').trim();
-    if (!clean || clean.toLowerCase() === 'unknown') return;
-    const ms = ts ? Date.parse(ts) : 0;
-    candidates.push({ model: clean, ms: Number.isNaN(ms) ? 0 : ms, priority });
-  };
-
-  if (hookState?.activeInvocation?.modelName) {
-    pushCandidate(hookState.activeInvocation.modelName, hookState.activeInvocation.startTs || hookState.lastTs, 4);
-  }
-  if (hookState?.lastModel) {
-    pushCandidate(hookState.lastModel, hookState.lastModelTs || hookState.lastTs, 3);
-  }
-  if (parsed?.latestSettingsModel) {
-    pushCandidate(parsed.latestSettingsModel, parsed.latestSettingsModelAt, 2);
-  }
-  if (parsed?.latestModel) {
-    pushCandidate(parsed.latestModel, parsed.latestModelAt || parsed.lastTimestamp, 1);
-  } else if (parsed?.turns?.length > 0) {
-    for (let i = parsed.turns.length - 1; i >= 0; i -= 1) {
-      const m = parsed.turns[i]?.model;
-      if (m && m !== 'unknown') {
-        pushCandidate(m, parsed.turns[i].createdAt || parsed.lastTimestamp, 1);
-        break;
-      }
-    }
-  }
-
-  if (!candidates.length) {
-    return { model: null, label: null };
-  }
-  candidates.sort((a, b) => b.ms - a.ms || b.priority - a.priority);
-  const best = candidates[0];
-  const spec = matchModelSpec(best.model, config);
-  return { model: best.model, label: spec.label };
+function resolveLiveConversationModel(parsed, hookState, config, nowMs) {
+  return resolveConversationLiveModel(parsed, hookState, config, nowMs);
 }
 
 function deriveStatus(parsed, hookState, remoteMeta, nowMs) {
@@ -245,7 +204,7 @@ export function buildTelemetrySnapshotSync(options = {}) {
   const appDataDirs = findAppDataDirs(options.appDataDirs);
   const dataDir = resolvePluginDataDir(options.dataDir);
   const config = loadConfig(dataDir);
-  const hooksData = readHookEvents(dataDir);
+  const hooksData = readHookEvents(dataDir, 5000, appDataDirs);
 
   const enricher = options.enricher || { available: false, byId: {} };
   const processes = options.processes ?? null;
@@ -386,7 +345,7 @@ export function buildTelemetrySnapshotSync(options = {}) {
     statusById.set(cid, deriveStatus(p, hookState, remoteMeta, nowMs));
     updatedAtById.set(cid, updatedIso);
     updatedMsById.set(cid, updatedMs);
-    latestModelById.set(cid, resolveLiveConversationModel(p, hookState, config));
+    latestModelById.set(cid, resolveLiveConversationModel(p, hookState, config, nowMs));
   }
 
   const conversations = [];
@@ -1040,9 +999,40 @@ export function buildTelemetrySnapshotSync(options = {}) {
     ? Math.round((dailyRemaining / requestsPerHour5h) * 10) / 10
     : null;
 
-  const activeModelInfo = resolvedActiveId
-    ? (latestModelById.get(resolvedActiveId) || { model: null, label: null })
-    : { model: null, label: null };
+  const runtimeLiveModel = resolveRuntimeLiveModelSummary({
+    dataDir,
+    appDataDirs,
+    activeConversationId: requestedId || resolvedActiveId,
+    parsedById,
+    hooksData,
+    config,
+    nowMs,
+  });
+
+  const focusedLiveModel = (requestedId && !parsedById.has(requestedId) && hooksData.byConversation[requestedId])
+    ? resolveLiveConversationModel(null, hooksData.byConversation[requestedId], config, nowMs)
+    : (resolvedActiveId ? (latestModelById.get(resolvedActiveId) || null) : null);
+
+  const activeModelInfo = (focusedLiveModel && focusedLiveModel.model)
+    ? focusedLiveModel
+    : (runtimeLiveModel.model ? runtimeLiveModel : { model: null, label: null, source: 'none', sourceLabel: null });
+
+  const enrichedProcesses = processes
+    ? enrichProcessTelemetryWithLiveModel(processes, runtimeLiveModel)
+    : null;
+
+  const recentHookEvents = [...hooksData.events]
+    .slice(-25)
+    .reverse()
+    .map((ev) => {
+      const cleanModel = typeof ev.modelName === 'string' ? ev.modelName.trim() : '';
+      return {
+        ...ev,
+        modelLabel: cleanModel && cleanModel.toLowerCase() !== 'unknown'
+          ? matchModelSpec(cleanModel, config).label
+          : null,
+      };
+    });
 
   return {
     meta: {
@@ -1050,6 +1040,8 @@ export function buildTelemetrySnapshotSync(options = {}) {
       activeConversationId: resolvedActiveId,
       activeModel: activeModelInfo.model,
       activeModelLabel: activeModelInfo.label,
+      activeModelSource: activeModelInfo.source || 'none',
+      activeModelSourceLabel: activeModelInfo.sourceLabel || null,
       conversationCount: conversations.length,
       subSessionCount: parsedById.size - conversations.length,
       scope,
@@ -1114,9 +1106,9 @@ export function buildTelemetrySnapshotSync(options = {}) {
     hooksSummary: {
       totalEvents: hooksData.totalEvents,
       activeSessions: inFlight.length,
-      recentEvents: [...hooksData.events].slice(-25).reverse(),
+      recentEvents: recentHookEvents,
     },
-    processes,
+    processes: enrichedProcesses,
     config,
   };
 }
@@ -1138,7 +1130,9 @@ export function buildTelemetrySnapshotSync(options = {}) {
 export async function buildTelemetrySnapshot(options = {}) {
   const [enricher, processes] = await Promise.all([
     options.enrich === false ? Promise.resolve({ available: false, byId: {} }) : fetchConversationMetadata(),
-    options.includeProcesses === false ? Promise.resolve(null) : getProcessTelemetry(options.processOptions),
+    options.includeProcesses === false
+      ? Promise.resolve(null)
+      : getProcessTelemetry({ ...(options.processOptions || {}), includeLiveModel: false }),
   ]);
 
   return buildTelemetrySnapshotSync({

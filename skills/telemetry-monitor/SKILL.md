@@ -3,7 +3,7 @@ name: telemetry-monitor
 description: 查询 AGY Token 消耗趋势、提示词缓存命中率与节省估算、本地额度速率预测、参考估算费用、84 天活动热力图、实时 AI 调用流、本地只读进程监视，以及零客户端修改的合规免 TUN 代理诊断与启动器生成。
 ---
 
-# AGY 监测面板 Skill (v2.8.1)
+# AGY 监测面板 Skill (v2.8.2)
 
 本插件专注提供 AGY 原生暂未覆盖的**只读可观测性与合规免 TUN 代理配置助手**。
 
@@ -22,7 +22,7 @@ description: 查询 AGY Token 消耗趋势、提示词缓存命中率与节省�
 1. 按需求调用只读 MCP 工具（均以 `agy_telemetry_` 开头）：
    - 综合摘要：`agy_telemetry_summary`
    - 实时 AI 调用流与 Hook 状态：`agy_telemetry_calls`
-   - 本地进程与代理环境诊断：`agy_telemetry_processes`
+   - 本地进程、实时运行模型与代理环境诊断：`agy_telemetry_processes`
    - 活动热力图与高峰洞察：`agy_telemetry_heatmap`
    - 模型与会话参考费用：`agy_telemetry_cost`
    - **合规免 TUN 代理诊断与启动命令**：`agy_telemetry_proxy_assistant`
