@@ -91,55 +91,226 @@
     light: '浅色主题',
     paper: '暖纸主题',
     dark: '深色主题',
+    glass: '液态玻璃',
   };
 
-  function syncScheme() {
-    const rootStyle = document.documentElement.style;
-    const hasHostBg = Boolean(rootStyle.getPropertyValue('--background'));
-    let detected = 'light';
+  function parseCssColorRgb(str) {
+    if (!str) return null;
+    const nums = (String(str).match(/[\d.]+/g) || []).map(Number);
+    if (nums.length < 3 || nums.some((n) => !Number.isFinite(n))) return null;
+    const scale = String(str).startsWith('color(') ? 1 : 255;
+    return nums.slice(0, 3).map((v) => Math.max(0, Math.min(1, v / scale)));
+  }
 
-    if (hasHostBg) {
-      const probe = document.createElement('span');
-      probe.style.cssText = 'position:absolute;visibility:hidden;color:var(--background, #f7f7f8)';
-      document.documentElement.appendChild(probe);
-      const c = getComputedStyle(probe).color;
-      probe.remove();
-      const nums = (c.match(/[\d.]+/g) || []).map(Number);
-      if (nums.length >= 3) {
-        const scale = c.startsWith('color(') ? 1 : 255;
-        const [r, g, b] = nums.slice(0, 3).map((v) => v / scale);
-        const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-        detected = lum < 0.5 ? 'dark' : 'light';
+  function hexToRgb(hex) {
+    const clean = String(hex || '').trim().replace(/^#/, '');
+    if (!/^[0-9a-fA-F]{6}$/.test(clean)) return null;
+    return [
+      parseInt(clean.slice(0, 2), 16) / 255,
+      parseInt(clean.slice(2, 4), 16) / 255,
+      parseInt(clean.slice(4, 6), 16) / 255,
+    ];
+  }
+
+  function srgbToLinear(c) {
+    return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  }
+
+  function relativeLuminance(rgb) {
+    if (!rgb) return 0.5;
+    return 0.2126 * srgbToLinear(rgb[0]) + 0.7152 * srgbToLinear(rgb[1]) + 0.0722 * srgbToLinear(rgb[2]);
+  }
+
+  function contrastRatio(lumA, lumB) {
+    const hi = Math.max(lumA, lumB);
+    const lo = Math.min(lumA, lumB);
+    return (hi + 0.05) / (lo + 0.05);
+  }
+
+  function rgbToHex(rgb) {
+    return `#${rgb.map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, '0')).join('')}`;
+  }
+
+  function blendRgb(rgbA, rgbB, weightA) {
+    const w = Math.max(0, Math.min(1, weightA));
+    return [
+      rgbA[0] * w + rgbB[0] * (1 - w),
+      rgbA[1] * w + rgbB[1] * (1 - w),
+      rgbA[2] * w + rgbB[2] * (1 - w),
+    ];
+  }
+
+  function probeHostColor(varName) {
+    const raw = document.documentElement.style.getPropertyValue(varName).trim();
+    if (!raw) return null;
+    const probe = document.createElement('span');
+    probe.style.cssText = `position:absolute;visibility:hidden;pointer-events:none;color:var(${varName})`;
+    document.documentElement.appendChild(probe);
+    const computed = getComputedStyle(probe).color;
+    probe.remove();
+    const rgb = parseCssColorRgb(computed);
+    if (!rgb) return null;
+    return {
+      raw,
+      hex: rgbToHex(rgb),
+      rgb,
+      lum: relativeLuminance(rgb),
+    };
+  }
+
+  function ensureReadableInk(candidateRgb, surfaceLum, targetRatio, isDark) {
+    const anchor = isDark ? [0.97, 0.98, 1.0] : [0.06, 0.09, 0.15];
+    if (!candidateRgb) return rgbToHex(anchor);
+    if (contrastRatio(relativeLuminance(candidateRgb), surfaceLum) >= targetRatio) {
+      return rgbToHex(candidateRgb);
+    }
+    for (let step = 1; step <= 10; step += 1) {
+      const mixed = blendRgb(anchor, candidateRgb, step / 10);
+      if (contrastRatio(relativeLuminance(mixed), surfaceLum) >= targetRatio) {
+        return rgbToHex(mixed);
       }
-    } else if (window.matchMedia) {
-      detected = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    }
+    return rgbToHex(anchor);
+  }
+
+  function ensureVibrantAccent(accentRgb, surfaceLum, isDark) {
+    if (!accentRgb) return isDark ? '#0a84ff' : '#007aff';
+    if (contrastRatio(relativeLuminance(accentRgb), surfaceLum) >= 3.2) return rgbToHex(accentRgb);
+    const target = isDark ? [0.92, 0.94, 1.0] : [0.08, 0.14, 0.35];
+    for (let step = 1; step <= 8; step += 1) {
+      const mixed = blendRgb(target, accentRgb, step / 10);
+      if (contrastRatio(relativeLuminance(mixed), surfaceLum) >= 3.2) {
+        return rgbToHex(mixed);
+      }
+    }
+    return rgbToHex(accentRgb);
+  }
+
+  const GLASS_DYNAMIC_VARS = [
+    '--glass-host-bg',
+    '--glass-host-card',
+    '--glass-host-fg',
+    '--glass-host-secondary',
+    '--glass-host-muted',
+    '--glass-host-primary',
+    '--glass-host-primary-fg',
+    '--glass-host-accent-fg',
+  ];
+
+  let rootStyleObserver = null;
+
+  function applyGlassHostTokens(detectedDark) {
+    const rootStyle = document.documentElement.style;
+    if (state.themeMode !== 'glass') {
+      delete document.documentElement.dataset.glassPolarity;
+      for (const k of GLASS_DYNAMIC_VARS) rootStyle.removeProperty(k);
+      return;
     }
 
-    const effective = state.themeMode === 'auto' ? detected : state.themeMode;
-    if (effective && document.documentElement.dataset.theme !== effective) {
-      document.documentElement.dataset.theme = effective;
-    }
+    const hostBg = probeHostColor('--background');
+    const hostCard = probeHostColor('--card');
+    const hostFg = probeHostColor('--foreground');
+    const hostMutedFg = probeHostColor('--muted-foreground');
+    const hostPrimary = probeHostColor('--primary');
+    const hostPrimaryFg = probeHostColor('--primary-foreground');
 
-    $$('#theme-mode-group button').forEach((btn) => {
-      const match = btn.dataset.themeMode === state.themeMode;
-      btn.classList.toggle('active', match);
-      btn.setAttribute('aria-pressed', match ? 'true' : 'false');
-    });
+    const isDark = hostBg ? hostBg.lum < 0.42 : detectedDark;
+    document.documentElement.dataset.glassPolarity = isDark ? 'dark' : 'light';
 
-    const badge = $('#theme-badge');
-    if (badge) {
-      if (state.themeMode === 'auto') {
-        badge.textContent = hasHostBg
-          ? `跟随 AGY 主题 (${detected === 'dark' ? '深色' : '浅色'})`
-          : `跟随系统主题 (${detected === 'dark' ? '深色' : '浅色'})`;
-      } else {
-        badge.textContent = `已自定义 · ${THEME_MODE_LABELS[state.themeMode] || state.themeMode}`;
+    const fallbackBgRgb = isDark ? [0.075, 0.082, 0.106] : [0.935, 0.948, 0.968];
+    const bgRgb = hostBg ? hostBg.rgb : fallbackBgRgb;
+    const bgHex = rgbToHex(bgRgb);
+
+    const cardRgb = hostCard
+      ? hostCard.rgb
+      : (isDark ? blendRgb([1, 1, 1], bgRgb, 0.09) : [1, 1, 1]);
+    const cardHex = rgbToHex(cardRgb);
+    const effectiveCardLum = relativeLuminance(blendRgb(cardRgb, bgRgb, 0.78));
+
+    const safeFgHex = ensureReadableInk(hostFg?.rgb, effectiveCardLum, 7.5, isDark);
+    const secondaryCandidate = hostMutedFg?.rgb
+      || (hostFg ? blendRgb(hostFg.rgb, cardRgb, 0.74) : (isDark ? [0.76, 0.79, 0.85] : [0.27, 0.31, 0.38]));
+    const safeSecondaryHex = ensureReadableInk(secondaryCandidate, effectiveCardLum, 5.2, isDark);
+    const mutedCandidate = hostMutedFg?.rgb
+      ? blendRgb(hostMutedFg.rgb, cardRgb, 0.85)
+      : (hostFg ? blendRgb(hostFg.rgb, cardRgb, 0.62) : (isDark ? [0.62, 0.65, 0.72] : [0.38, 0.42, 0.49]));
+    const safeMutedHex = ensureReadableInk(mutedCandidate, effectiveCardLum, 4.5, isDark);
+
+    const hasCustomAccent = Boolean(state.themeColor && state.themeColor !== '#635bff');
+    const brandHex = hasCustomAccent
+      ? state.themeColor
+      : (hostPrimary ? ensureVibrantAccent(hostPrimary.rgb, effectiveCardLum, isDark) : (isDark ? '#0a84ff' : '#007aff'));
+    const brandRgb = hexToRgb(brandHex) || (isDark ? [0.04, 0.52, 1] : [0, 0.48, 1]);
+    const brandLum = relativeLuminance(brandRgb);
+    const brandOnFg = hostPrimaryFg && !hasCustomAccent && contrastRatio(hostPrimaryFg.lum, brandLum) >= 4.5
+      ? hostPrimaryFg.hex
+      : (contrastRatio(1, brandLum) >= contrastRatio(0.02, brandLum) ? '#ffffff' : '#111827');
+
+    const accentTextHex = ensureReadableInk(brandRgb, effectiveCardLum, 4.6, isDark);
+
+    rootStyle.setProperty('--glass-host-bg', bgHex);
+    rootStyle.setProperty('--glass-host-card', cardHex);
+    rootStyle.setProperty('--glass-host-fg', safeFgHex);
+    rootStyle.setProperty('--glass-host-secondary', safeSecondaryHex);
+    rootStyle.setProperty('--glass-host-muted', safeMutedHex);
+    rootStyle.setProperty('--glass-host-primary', brandHex);
+    rootStyle.setProperty('--glass-host-primary-fg', brandOnFg);
+    rootStyle.setProperty('--glass-host-accent-fg', accentTextHex);
+  }
+
+  function syncScheme() {
+    if (rootStyleObserver) rootStyleObserver.disconnect();
+    try {
+      const hostBg = probeHostColor('--background');
+      const hasHostBg = Boolean(hostBg);
+      let detected = 'light';
+
+      if (hostBg) {
+        detected = hostBg.lum < 0.42 ? 'dark' : 'light';
+      } else if (window.matchMedia) {
+        detected = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      }
+
+      const effective = state.themeMode === 'auto' ? detected : state.themeMode;
+      if (effective && document.documentElement.dataset.theme !== effective) {
+        document.documentElement.dataset.theme = effective;
+      }
+
+      applyGlassHostTokens(detected === 'dark');
+
+      $$('#theme-mode-group button').forEach((btn) => {
+        const match = btn.dataset.themeMode === state.themeMode;
+        btn.classList.toggle('active', match);
+        btn.setAttribute('aria-pressed', match ? 'true' : 'false');
+      });
+
+      const badge = $('#theme-badge');
+      if (badge) {
+        if (state.themeMode === 'auto') {
+          badge.textContent = hasHostBg
+            ? `跟随 AGY 主题 (${detected === 'dark' ? '深色' : '浅色'})`
+            : `跟随系统主题 (${detected === 'dark' ? '深色' : '浅色'})`;
+        } else if (state.themeMode === 'glass') {
+          const polarityLabel = document.documentElement.dataset.glassPolarity === 'dark' ? '深色' : '浅色';
+          badge.textContent = hasHostBg
+            ? `液态玻璃 · 融合 AGY ${polarityLabel}`
+            : `液态玻璃 · Apple ${polarityLabel}`;
+        } else {
+          badge.textContent = `已自定义 · ${THEME_MODE_LABELS[state.themeMode] || state.themeMode}`;
+        }
+      }
+    } finally {
+      if (rootStyleObserver) {
+        rootStyleObserver.observe(document.documentElement, {
+          attributes: true,
+          attributeFilter: ['style'],
+        });
       }
     }
   }
 
   function applyThemeMode(mode, markLoaded = true) {
-    const clean = mode === 'light' || mode === 'paper' || mode === 'dark' ? mode : 'auto';
+    const clean = mode === 'light' || mode === 'paper' || mode === 'dark' || mode === 'glass' ? mode : 'auto';
     state.themeMode = clean;
     if (markLoaded) state.themeModeLoaded = true;
     try {
@@ -162,6 +333,7 @@
     }
   }
 
+  rootStyleObserver = new MutationObserver(() => syncScheme());
   try {
     const cachedMode = localStorage.getItem('agy_tm_theme_mode');
     if (cachedMode) applyThemeMode(cachedMode, false);
@@ -169,10 +341,6 @@
   } catch {
     syncScheme();
   }
-  new MutationObserver(() => syncScheme()).observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['style'],
-  });
   if (window.matchMedia) {
     window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => syncScheme());
   }
@@ -203,6 +371,9 @@
     });
     const pickerInput = $('#accent-color-input');
     if (pickerInput) pickerInput.value = clean;
+    if (state.themeMode === 'glass') {
+      syncScheme();
+    }
   }
 
   async function persistThemeColor(color) {
@@ -2166,6 +2337,29 @@
       applyThemeColor(color);
       void persistThemeColor(color);
     });
+
+    // Subtle pointer-reactive specular glint on floating Liquid Glass bars (rAF-throttled)
+    if (window.matchMedia?.('(pointer: fine)').matches) {
+      for (const sel of ['.bento-sidebar', '.bento-topbar']) {
+        const el = $(sel);
+        if (!el) continue;
+        let rafId = 0;
+        el.addEventListener('pointermove', (ev) => {
+          if (state.themeMode !== 'glass' || prefersReducedMotion() || rafId) return;
+          const clientX = ev.clientX;
+          const clientY = ev.clientY;
+          rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            const rect = el.getBoundingClientRect();
+            if (!rect.width || !rect.height) return;
+            const xPct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+            const yPct = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+            el.style.setProperty('--glint-x', `${xPct.toFixed(1)}%`);
+            el.style.setProperty('--glint-y', `${yPct.toFixed(1)}%`);
+          });
+        }, { passive: true });
+      }
+    }
   }
 
   playIncomingSkinReveal();

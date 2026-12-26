@@ -248,7 +248,7 @@ function sanitizeHexColor(val, fallback = '#635bff') {
 
 function sanitizeThemeMode(val, fallback = 'auto') {
   const s = String(val || '').trim().toLowerCase();
-  return s === 'auto' || s === 'light' || s === 'paper' || s === 'dark' ? s : fallback;
+  return s === 'auto' || s === 'light' || s === 'paper' || s === 'dark' || s === 'glass' ? s : fallback;
 }
 
 function sanitizeUiPack(val, fallback = 'default') {

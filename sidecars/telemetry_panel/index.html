@@ -117,11 +117,21 @@
         </div>
         <div class="theme-mode-picker" id="theme-mode-picker">
           <span class="accent-label">界面主题</span>
-          <div class="segmented theme-mode-seg" id="theme-mode-group" role="group" aria-label="界面主题模式">
-            <button type="button" data-theme-mode="auto" class="active">跟随</button>
-            <button type="button" data-theme-mode="light">浅色</button>
-            <button type="button" data-theme-mode="paper">暖纸</button>
-            <button type="button" data-theme-mode="dark">深色</button>
+          <div class="theme-mode-stack" id="theme-mode-group" role="group" aria-label="界面主题模式">
+            <div class="segmented theme-mode-seg">
+              <button type="button" data-theme-mode="auto" class="active">跟随</button>
+              <button type="button" data-theme-mode="light">浅色</button>
+              <button type="button" data-theme-mode="paper">暖纸</button>
+              <button type="button" data-theme-mode="dark">深色</button>
+            </div>
+            <button type="button" data-theme-mode="glass" class="theme-glass-btn" title="Apple Liquid Glass 液态玻璃材质，自动融合 AGY 客户端主题配色">
+              <svg class="ui-icon-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z" />
+                <path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65" />
+                <path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65" />
+              </svg>
+              <span>液态玻璃 · 融合主题</span>
+            </button>
           </div>
         </div>
         <div class="accent-picker" id="accent-picker" role="group" aria-label="自定义主题色">

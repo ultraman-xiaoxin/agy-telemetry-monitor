@@ -787,6 +787,13 @@ svg {
   word-break: break-all;
 }
 
+.theme-mode-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  inline-size: 100%;
+}
+
 .theme-mode-seg {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -798,6 +805,67 @@ svg {
   font-size: 0.65rem;
   text-align: center;
   white-space: nowrap;
+}
+
+.theme-glass-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  inline-size: 100%;
+  min-block-size: 28px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-card);
+  background: linear-gradient(
+    135deg var(--in-oklab),
+    color-mix(in oklab, var(--bg-card) 82%, transparent),
+    color-mix(in oklab, var(--brand) 10%, var(--bg-card))
+  );
+  color: var(--ink-secondary);
+  font-family: inherit;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), var(--shadow-card);
+  transition:
+    background-color 0.2s var(--bento-ease),
+    border-color 0.2s var(--bento-ease),
+    color 0.18s ease,
+    box-shadow 0.22s var(--bento-ease),
+    scale 0.14s var(--bento-ease);
+}
+
+.theme-glass-btn:hover {
+  color: var(--ink-primary);
+  border-color: color-mix(in oklab, var(--brand) 42%, var(--border-card));
+}
+
+.theme-glass-btn:active {
+  scale: 0.97;
+}
+
+.theme-glass-btn:focus-visible {
+  outline: 2px solid var(--brand);
+  outline-offset: 2px;
+}
+
+.theme-glass-btn.active {
+  color: var(--ink-primary);
+  font-weight: 600;
+  border-color: color-mix(in oklab, var(--brand) 52%, transparent);
+  background: linear-gradient(
+    135deg var(--in-oklab),
+    color-mix(in oklab, var(--brand) 16%, var(--bg-card)),
+    color-mix(in oklab, var(--brand) 6%, var(--bg-card))
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    0 4px 14px -4px color-mix(in oklab, var(--brand) 36%, transparent);
+}
+
+.theme-glass-btn.active .ui-icon-xs {
+  color: var(--brand);
 }
 
 .accent-picker {
@@ -2721,6 +2789,539 @@ tr.clickable {
   padding: 18px 8px;
   text-align: center;
   font-size: 0.75rem;
+}
+
+/* ==========================================================================
+ * Apple Liquid Glass Design System (`data-theme="glass"`)
+ * Faithful to Apple Human Interface Guidelines (Liquid Glass, Materials,
+ * Concentricity, Vibrancy & macOS SF Pro / PingFang SC Typography):
+ * - Automatically fuses with the live AGY host theme (`--background`, `--card`,
+ *   `--foreground`, `--primary`) in both light and dark polarities.
+ * - Functional Layer (floating sidebar, floating topbar, capsule controls,
+ *   segmented tabs, dialogs, tooltips) uses Liquid Glass with real optical
+ *   backdrop blur, Fresnel specular rim highlights, and pointer glint.
+ * - Content Layer (Bento sheet, cards, data tables) uses calm Standard
+ *   Translucent Material with concentric radii and WCAG AA/AAA text legibility.
+ * ========================================================================== */
+
+:root[data-theme="glass"] {
+  /* Apple macOS Typography Stack (SF Pro Display / Text + PingFang SC + SF Mono) */
+  --font-display: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", "Segoe UI Variable Display", "HarmonyOS Sans SC", "Noto Sans SC", sans-serif;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI Variable Text", "HarmonyOS Sans SC", "Noto Sans SC", sans-serif;
+  --font-mono: "SF Mono", "JetBrains Mono", "Geist Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Apple Liquid Glass Motion Curve */
+  --bento-ease: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* AGY Host-Harmonized Palette (Light Liquid Glass defaults; refined live in JS) */
+  color-scheme: light;
+  --bg-canvas: var(--glass-host-bg, #eef1f6);
+  --bg-card: color-mix(in oklab, var(--glass-host-card, #ffffff) 78%, rgba(255, 255, 255, 0.74));
+  --bg-inset: color-mix(in oklab, var(--glass-host-fg, #111827) 5.5%, transparent);
+  --bg-hover: color-mix(in oklab, var(--glass-host-fg, #111827) 7%, transparent);
+  --border-card: rgba(255, 255, 255, 0.68);
+  --border-dashed: color-mix(in oklab, var(--glass-host-fg, #111827) 10%, transparent);
+
+  /* WCAG-Verified Vibrant Ink Scale */
+  --ink-primary: var(--glass-host-fg, #111827);
+  --ink-secondary: var(--glass-host-secondary, #424854);
+  --ink-muted: var(--glass-host-muted, #5d6472);
+
+  /* Brand & Semantic Colors (fused with AGY host --primary or Apple System Blue) */
+  --brand: var(--glass-host-primary, #007aff);
+  --brand-on: var(--glass-host-primary-fg, #ffffff);
+  --brand-ink: var(--glass-host-accent-fg, var(--brand));
+  --brand-soft: color-mix(in oklab, var(--brand) 14%, transparent);
+  --brand-light: color-mix(in oklab, var(--brand) 42%, var(--glass-host-card, #ffffff));
+  --brand-mid: color-mix(in oklab, var(--brand) 72%, var(--glass-host-card, #ffffff));
+
+  --sem-amber: #ff9500;
+  --sem-blue: #007aff;
+  --sem-indigo: #5856d6;
+  --sem-emerald: #28cd41;
+  --sem-teal: #00a896;
+  --sem-rose: #ff3b30;
+
+  --pill-good-bg: color-mix(in oklab, #10b981 14%, var(--glass-host-card, #ffffff));
+  --pill-good-fg: #047857;
+  --pill-bad-bg: color-mix(in oklab, #ef4444 14%, var(--glass-host-card, #ffffff));
+  --pill-bad-fg: #b91c1c;
+  --pill-warn-bg: color-mix(in oklab, #f59e0b 16%, var(--glass-host-card, #ffffff));
+  --pill-warn-fg: #b45309;
+  --pill-brand-bg: color-mix(in oklab, var(--brand) 14%, var(--glass-host-card, #ffffff));
+  --pill-brand-fg: var(--brand-ink);
+
+  /* Heatmap Spectrum Harmonized to AGY/Apple Brand */
+  --heat-0: color-mix(in oklab, var(--glass-host-fg, #111827) 6%, transparent);
+  --heat-1: color-mix(in oklab, var(--brand) 16%, var(--glass-host-card, #ffffff));
+  --heat-2: color-mix(in oklab, var(--brand) 38%, var(--glass-host-card, #ffffff));
+  --heat-3: color-mix(in oklab, var(--brand) 68%, var(--glass-host-card, #ffffff));
+  --heat-4: var(--brand);
+  --heat-peak: color-mix(in oklab, var(--brand) 82%, #000000);
+  --heat-hover-ring: var(--brand);
+
+  /* Liquid Glass Optical Material Tokens (Light Polarity) */
+  --glass-control-bg: color-mix(in oklab, var(--glass-host-card, #ffffff) 58%, rgba(255, 255, 255, 0.36));
+  --glass-topbar-bg: color-mix(in oklab, var(--glass-host-card, #ffffff) 62%, rgba(255, 255, 255, 0.42));
+  --glass-lens-bg: rgba(255, 255, 255, 0.84);
+  --glass-sheet-bg: color-mix(in oklab, var(--glass-host-card, #ffffff) 80%, rgba(255, 255, 255, 0.68));
+  --glass-thead-bg: color-mix(in oklab, var(--glass-host-card, #ffffff) 88%, rgba(255, 255, 255, 0.72));
+  --glass-rim-outer: color-mix(in oklab, var(--glass-host-fg, #111827) 9%, rgba(255, 255, 255, 0.55));
+  --glass-spec-top: rgba(255, 255, 255, 0.92);
+  --glass-spec-side: rgba(255, 255, 255, 0.52);
+  --glass-spec-bottom: rgba(15, 23, 42, 0.06);
+  --glass-glint-color: rgba(255, 255, 255, 0.48);
+  --glass-shadow-card:
+    inset 0 1px 0 var(--glass-spec-top),
+    inset 0 0 0 0.5px var(--glass-spec-side),
+    0 6px 24px -8px rgba(15, 23, 42, 0.08),
+    0 1px 3px rgba(15, 23, 42, 0.04);
+  --glass-shadow-float:
+    inset 0 1px 0.5px var(--glass-spec-top),
+    inset 0 -1px 0 var(--glass-spec-bottom),
+    inset 0 0 0 0.5px var(--glass-spec-side),
+    0 14px 36px -10px rgba(15, 23, 42, 0.13),
+    0 2px 6px rgba(15, 23, 42, 0.05);
+  --glass-shadow-lens:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    inset 0 -0.5px 0 rgba(15, 23, 42, 0.06),
+    0 2px 8px -2px rgba(15, 23, 42, 0.10);
+  --shadow-card: var(--glass-shadow-card);
+  --scroll-thumb: color-mix(in oklab, var(--glass-host-fg, #111827) 24%, transparent);
+}
+
+:root[data-theme="glass"][data-glass-polarity="dark"] {
+  color-scheme: dark;
+  --bg-canvas: var(--glass-host-bg, #12141a);
+  --bg-card: color-mix(in oklab, var(--glass-host-card, #222530) 76%, rgba(16, 18, 24, 0.42));
+  --bg-inset: color-mix(in oklab, #ffffff 7%, transparent);
+  --bg-hover: color-mix(in oklab, #ffffff 9%, transparent);
+  --border-card: rgba(255, 255, 255, 0.14);
+  --border-dashed: rgba(255, 255, 255, 0.11);
+
+  --ink-primary: var(--glass-host-fg, #f5f5f7);
+  --ink-secondary: var(--glass-host-secondary, #b8becb);
+  --ink-muted: var(--glass-host-muted, #9299a8);
+
+  --brand: var(--glass-host-primary, #0a84ff);
+  --brand-on: var(--glass-host-primary-fg, #ffffff);
+  --brand-ink: var(--glass-host-accent-fg, var(--brand));
+  --brand-soft: color-mix(in oklab, var(--brand) 18%, transparent);
+  --brand-light: color-mix(in oklab, var(--brand) 48%, var(--glass-host-card, #1e2028));
+  --brand-mid: color-mix(in oklab, var(--brand) 76%, #ffffff);
+
+  --sem-amber: #ffd60a;
+  --sem-blue: #0a84ff;
+  --sem-indigo: #7e77ff;
+  --sem-emerald: #30d158;
+  --sem-teal: #5ac8fa;
+  --sem-rose: #ff453a;
+
+  --pill-good-bg: color-mix(in oklab, #30d158 18%, transparent);
+  --pill-good-fg: #6ee79c;
+  --pill-bad-bg: color-mix(in oklab, #ff453a 18%, transparent);
+  --pill-bad-fg: #ff8a82;
+  --pill-warn-bg: color-mix(in oklab, #ffd60a 17%, transparent);
+  --pill-warn-fg: #ffd966;
+  --pill-brand-bg: color-mix(in oklab, var(--brand) 20%, transparent);
+  --pill-brand-fg: var(--brand-ink);
+
+  --heat-0: rgba(255, 255, 255, 0.06);
+  --heat-1: color-mix(in oklab, var(--brand) 22%, var(--glass-host-card, #1e2028));
+  --heat-2: color-mix(in oklab, var(--brand) 46%, var(--glass-host-card, #1e2028));
+  --heat-3: color-mix(in oklab, var(--brand) 74%, var(--glass-host-card, #1e2028));
+  --heat-4: var(--brand);
+  --heat-peak: color-mix(in oklab, var(--brand) 60%, #ffffff);
+  --heat-hover-ring: var(--brand-mid);
+
+  /* Liquid Glass Optical Material Tokens (Dark Polarity) */
+  --glass-control-bg: color-mix(in oklab, var(--glass-host-card, #1f222c) 58%, rgba(255, 255, 255, 0.04));
+  --glass-topbar-bg: color-mix(in oklab, var(--glass-host-card, #1f222c) 64%, rgba(255, 255, 255, 0.05));
+  --glass-lens-bg: color-mix(in oklab, #ffffff 14%, var(--glass-host-card, #1f222c));
+  --glass-sheet-bg: color-mix(in oklab, var(--glass-host-card, #1f222c) 76%, rgba(12, 13, 18, 0.36));
+  --glass-thead-bg: color-mix(in oklab, var(--glass-host-card, #1f222c) 88%, rgba(12, 13, 18, 0.46));
+  --glass-rim-outer: rgba(255, 255, 255, 0.14);
+  --glass-spec-top: rgba(255, 255, 255, 0.28);
+  --glass-spec-side: rgba(255, 255, 255, 0.12);
+  --glass-spec-bottom: rgba(0, 0, 0, 0.32);
+  --glass-glint-color: rgba(255, 255, 255, 0.16);
+  --glass-shadow-card:
+    inset 0 1px 0 var(--glass-spec-top),
+    inset 0 0 0 0.5px var(--glass-spec-side),
+    0 10px 28px -10px rgba(0, 0, 0, 0.42),
+    0 1px 3px rgba(0, 0, 0, 0.24);
+  --glass-shadow-float:
+    inset 0 1px 0.5px var(--glass-spec-top),
+    inset 0 -1px 0 var(--glass-spec-bottom),
+    inset 0 0 0 0.5px var(--glass-spec-side),
+    0 18px 42px -12px rgba(0, 0, 0, 0.54),
+    0 2px 8px rgba(0, 0, 0, 0.28);
+  --glass-shadow-lens:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.25),
+    0 4px 12px -2px rgba(0, 0, 0, 0.36);
+  --shadow-card: var(--glass-shadow-card);
+  --scroll-thumb: rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="glass"] .bento-shell {
+  color-scheme: light;
+}
+
+:root[data-theme="glass"][data-glass-polarity="dark"] .bento-shell {
+  color-scheme: dark;
+}
+
+/* L0 Seamless Host-Fused Ambient Light Canvas (refraction backdrop for floating glass) */
+:root[data-theme="glass"] body {
+  font-size: 0.8125rem;
+  line-height: 1.48;
+  letter-spacing: -0.006em;
+  background-color: var(--bg-canvas);
+  background-image:
+    radial-gradient(64% 48% at 10% 4%, color-mix(in oklab, var(--brand) 14%, transparent), transparent 68%),
+    radial-gradient(52% 46% at 92% 14%, color-mix(in oklab, var(--brand) 10%, transparent), transparent 66%),
+    radial-gradient(60% 52% at 52% 100%, color-mix(in oklab, var(--brand) 7%, transparent), transparent 70%);
+  background-attachment: fixed;
+}
+
+:root[data-theme="glass"] .bento-shell,
+:root[data-theme="glass"] .bento-main {
+  background: transparent;
+}
+
+/* Apple Typography Optical Hierarchy (Display vs Text vs Small Caption Tracking) */
+:root[data-theme="glass"] .pagehead-title h1 {
+  font-family: var(--font-display);
+  font-size: clamp(1.3125rem, 1.15rem + 0.5cqi, 1.5625rem);
+  font-weight: 700;
+  letter-spacing: -0.028em;
+  line-height: 1.2;
+}
+
+:root[data-theme="glass"] .brand-title {
+  font-family: var(--font-display);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+:root[data-theme="glass"] .kpi-value,
+:root[data-theme="glass"] .insight-box .val {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+
+:root[data-theme="glass"] .card-head h3,
+:root[data-theme="glass"] .proxy-hero-title {
+  font-family: var(--font-display);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: -0.016em;
+}
+
+:root[data-theme="glass"] .nav-group-label,
+:root[data-theme="glass"] .accent-label,
+:root[data-theme="glass"] .bento-shell th {
+  letter-spacing: 0.018em;
+}
+
+/* Functional Layer 1: Floating Liquid Glass Sidebar */
+:root[data-theme="glass"] .bento-sidebar {
+  position: relative;
+  background:
+    radial-gradient(240px circle at var(--glint-x, 30%) var(--glint-y, 12%), var(--glass-glint-color), transparent 72%),
+    var(--glass-control-bg);
+  backdrop-filter: blur(28px) saturate(190%);
+  -webkit-backdrop-filter: blur(28px) saturate(190%);
+  border: 1px solid var(--glass-rim-outer);
+  box-shadow: var(--glass-shadow-float);
+}
+
+@container shell (inline-size >= 880px) {
+  :root[data-theme="glass"] .bento-shell {
+    grid-template-columns: 224px minmax(0, 1fr);
+    padding: 0;
+  }
+
+  :root[data-theme="glass"] .bento-sidebar {
+    position: sticky;
+    inset-block-start: 12px;
+    margin: 12px 0 12px 12px;
+    min-block-size: calc(100dvb - 24px);
+    max-block-size: calc(100dvb - 24px);
+    overflow-y: auto;
+    border-radius: 22px;
+    padding: 16px 12px;
+  }
+}
+
+/* Functional Layer 2: Floating Liquid Glass Sticky Topbar */
+:root[data-theme="glass"] .bento-topbar {
+  margin: 12px 20px 0;
+  padding: 10px 16px;
+  border-radius: 20px;
+  border: 1px solid var(--glass-rim-outer);
+  background:
+    radial-gradient(280px circle at var(--glint-x, 50%) var(--glint-y, 0%), var(--glass-glint-color), transparent 70%),
+    var(--glass-topbar-bg);
+  backdrop-filter: blur(32px) saturate(200%);
+  -webkit-backdrop-filter: blur(32px) saturate(200%);
+  box-shadow: var(--glass-shadow-float);
+}
+
+@container shell (inline-size < 460px) {
+  :root[data-theme="glass"] .bento-topbar {
+    margin: 8px 12px 0;
+    border-radius: 16px;
+  }
+}
+
+/* Functional Layer 3: Liquid Glass Capsule Controls & Navigation Lenses */
+:root[data-theme="glass"] .nav-item {
+  border-radius: 14px;
+  min-block-size: 34px;
+  padding: 6px 11px;
+  border-color: transparent;
+}
+
+:root[data-theme="glass"] .nav-item:hover {
+  background: color-mix(in oklab, var(--glass-lens-bg) 56%, transparent);
+}
+
+:root[data-theme="glass"] .nav-item.active {
+  background: var(--glass-lens-bg);
+  border-color: var(--glass-rim-outer);
+  box-shadow: var(--glass-shadow-lens);
+}
+
+:root[data-theme="glass"] .segmented {
+  border-radius: 999px;
+  padding: 3px;
+  background: var(--glass-control-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--glass-rim-outer);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05), inset 0 -0.5px 0 var(--glass-spec-side);
+}
+
+:root[data-theme="glass"] .segmented button {
+  border-radius: 999px;
+  padding: 4px 11px;
+}
+
+:root[data-theme="glass"] .theme-mode-seg button {
+  padding: 4px 2px;
+}
+
+:root[data-theme="glass"] .segmented button.active {
+  background: var(--glass-lens-bg);
+  box-shadow: var(--glass-shadow-lens);
+}
+
+:root[data-theme="glass"] .ui-btn,
+:root[data-theme="glass"] .select-ctrl {
+  border-radius: 999px;
+  background: var(--glass-control-bg);
+  backdrop-filter: blur(20px) saturate(180%);
+  -webkit-backdrop-filter: blur(20px) saturate(180%);
+  border: 1px solid var(--glass-rim-outer);
+  box-shadow: var(--glass-shadow-lens);
+}
+
+:root[data-theme="glass"] .ui-btn:hover,
+:root[data-theme="glass"] .select-ctrl:hover {
+  background: var(--glass-lens-bg);
+}
+
+:root[data-theme="glass"] .ui-btn-primary {
+  border-radius: 999px;
+  background: linear-gradient(
+    180deg var(--in-oklab),
+    color-mix(in oklab, var(--brand) 90%, #ffffff),
+    var(--brand)
+  );
+  color: var(--brand-on);
+  border-color: color-mix(in oklab, var(--brand) 70%, #ffffff);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.42),
+    0 6px 18px -6px color-mix(in oklab, var(--brand) 62%, transparent);
+}
+
+@supports (color: contrast-color(red)) {
+  :root[data-theme="glass"] .ui-btn-primary {
+    color: contrast-color(var(--brand));
+  }
+}
+
+:root[data-theme="glass"] .input-ctrl,
+:root[data-theme="glass"] .config-form input,
+:root[data-theme="glass"] .config-form select {
+  border-radius: 12px;
+  background: var(--glass-control-bg);
+  border: 1px solid var(--glass-rim-outer);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+:root[data-theme="glass"] .theme-pack-btn {
+  border-radius: 12px;
+  background: var(--glass-control-bg);
+  border-color: var(--glass-rim-outer);
+}
+
+:root[data-theme="glass"] .theme-pack-btn.active {
+  background: var(--glass-lens-bg);
+  box-shadow: var(--glass-shadow-lens);
+}
+
+:root[data-theme="glass"] .theme-pack-btn.active .theme-pack-tag {
+  color: var(--brand-on);
+}
+
+:root[data-theme="glass"] .model-status-pill,
+:root[data-theme="glass"] .proxy-status-pill {
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: inset 0 1px 0 var(--glass-spec-side);
+}
+
+/* Transient Interactive Liquid Glass Toggle (Apple HIG content-layer exception) */
+:root[data-theme="glass"] .ui-switch-track {
+  background: color-mix(in oklab, var(--ink-primary) 18%, var(--glass-control-bg));
+  border: 1px solid var(--glass-rim-outer);
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+:root[data-theme="glass"] .ui-switch-track::before {
+  background: linear-gradient(180deg, #ffffff 0%, #f1f4f9 100%);
+  box-shadow:
+    inset 0 1px 0 #ffffff,
+    0 2px 6px rgba(0, 0, 0, 0.22);
+}
+
+:root[data-theme="glass"] .ui-switch input:checked + .ui-switch-track {
+  background: var(--sem-emerald);
+  border-color: color-mix(in oklab, var(--sem-emerald) 72%, #ffffff);
+}
+
+/* Content Layer: Calm Standard Translucent Glass Materials with Concentric Radii */
+:root[data-theme="glass"] .bento-sheet,
+:root[data-theme="glass"] .bento-card,
+:root[data-theme="glass"] .insight-box,
+:root[data-theme="glass"] .proxy-hero {
+  border-radius: 20px;
+  background: var(--glass-sheet-bg);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--glass-rim-outer);
+  box-shadow: var(--glass-shadow-card);
+}
+
+/* Remove harsh opaque 1px grid backdrop inside unified Bento sheet so glass breathes */
+:root[data-theme="glass"] .kpi-strip,
+:root[data-theme="glass"] .sheet-row {
+  background: var(--border-dashed);
+}
+
+:root[data-theme="glass"] .kpi-cell,
+:root[data-theme="glass"] .sheet-cell {
+  background: var(--glass-sheet-bg);
+}
+
+/* Concentric Inner Containers (R_inner = 20px - 8px = 12px) */
+:root[data-theme="glass"] .proxy-box,
+:root[data-theme="glass"] .hook-row,
+:root[data-theme="glass"] .step-item,
+:root[data-theme="glass"] .check-item,
+:root[data-theme="glass"] .boundary-note,
+:root[data-theme="glass"] .script-preview,
+:root[data-theme="glass"] .insight-callout,
+:root[data-theme="glass"] .inflight-item,
+:root[data-theme="glass"] .speed-banner {
+  border-radius: 12px;
+  border: 1px solid var(--border-dashed);
+}
+
+:root[data-theme="glass"] .speed-banner {
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: var(--glass-shadow-card);
+}
+
+:root[data-theme="glass"] thead {
+  background: var(--glass-thead-bg);
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+}
+
+/* Floating Modal & Tooltip: Heavy Frosted Liquid Glass */
+:root[data-theme="glass"] .theme-pack-dialog {
+  border-radius: 22px;
+  background: var(--glass-topbar-bg);
+  backdrop-filter: blur(36px) saturate(210%);
+  -webkit-backdrop-filter: blur(36px) saturate(210%);
+  border: 1px solid var(--glass-rim-outer);
+  box-shadow: var(--glass-shadow-float);
+}
+
+:root[data-theme="glass"] .tooltip {
+  border-radius: 12px;
+  background: var(--glass-topbar-bg);
+  backdrop-filter: blur(28px) saturate(200%);
+  -webkit-backdrop-filter: blur(28px) saturate(200%);
+  border: 1px solid var(--glass-rim-outer);
+  box-shadow: var(--glass-shadow-float);
+}
+
+:root[data-theme="glass"] .nav-item.active .nav-icon,
+:root[data-theme="glass"] .theme-glass-btn.active .ui-icon-xs,
+:root[data-theme="glass"] .insight-pill.brand,
+:root[data-theme="glass"] .compact-badge {
+  color: var(--brand-ink);
+}
+
+:root[data-theme="glass"][data-custom-accent="1"] {
+  --pill-brand-bg: color-mix(in oklab, var(--brand) 16%, var(--glass-host-card, #ffffff));
+  --pill-brand-fg: var(--brand-ink);
+}
+
+:root[data-theme="glass"][data-glass-polarity="dark"][data-custom-accent="1"] {
+  --pill-brand-bg: color-mix(in oklab, var(--brand) 22%, transparent);
+  --pill-brand-fg: var(--brand-ink);
+}
+
+/* Apple Accessibility: Reduce Transparency & Increased Contrast Support */
+@media (prefers-reduced-transparency: reduce) {
+  :root[data-theme="glass"] {
+    --glass-control-bg: var(--glass-host-card, #ffffff);
+    --glass-topbar-bg: var(--glass-host-card, #ffffff);
+    --glass-sheet-bg: var(--glass-host-card, #ffffff);
+    --glass-thead-bg: var(--glass-host-card, #ffffff);
+  }
+
+  :root[data-theme="glass"] .bento-sidebar,
+  :root[data-theme="glass"] .bento-topbar,
+  :root[data-theme="glass"] .bento-sheet,
+  :root[data-theme="glass"] .bento-card,
+  :root[data-theme="glass"] .insight-box,
+  :root[data-theme="glass"] .proxy-hero,
+  :root[data-theme="glass"] .segmented,
+  :root[data-theme="glass"] .ui-btn,
+  :root[data-theme="glass"] .select-ctrl,
+  :root[data-theme="glass"] .theme-pack-dialog,
+  :root[data-theme="glass"] .tooltip,
+  :root[data-theme="glass"] thead {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@media (prefers-contrast: more) {
+  :root[data-theme="glass"] {
+    --glass-rim-outer: color-mix(in oklab, var(--ink-primary) 28%, transparent);
+    --border-dashed: color-mix(in oklab, var(--ink-primary) 22%, transparent);
+  }
 }
 
 /* ---------- High Contrast & Reduced Motion ---------- */

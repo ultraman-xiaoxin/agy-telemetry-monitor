@@ -128,9 +128,12 @@ test('loadConfig and saveConfig ignore legacy custom pricing overrides and enfor
     assert.equal('modelPricingOverrides' in saved, false);
     assert.equal(saved.proxyAssistant.port, 7897);
 
+    const glassSaved = saveConfig(dir, { themeMode: 'glass' });
+    assert.equal(glassSaved.themeMode, 'glass');
+
     const invalidSaved = saveConfig(dir, { uiPack: '../evil', themeMode: 'neon-hack', themeColor: 'javascript:alert(1)' });
     assert.equal(invalidSaved.uiPack, 'five-realms');
-    assert.equal(invalidSaved.themeMode, 'paper');
+    assert.equal(invalidSaved.themeMode, 'glass');
     assert.equal(invalidSaved.themeColor, '#10b981');
 
     const reloaded = loadConfig(dir);

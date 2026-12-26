@@ -85,6 +85,7 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(html, /theme-pack-dialog/);
     assert.match(html, /theme-mode-group/);
     assert.match(html, /data-theme-mode="paper"/);
+    assert.match(html, /data-theme-mode="glass"/);
     assert.match(html, /accent-picker/);
     assert.match(html, /accent-color-input/);
     assert.match(html, /stroke-width="1\.5"/);
@@ -117,6 +118,10 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(css, /#abb2bf/i);
     assert.match(css, /--ink-secondary:\s*#4b5563/i);
     assert.match(css, /\.bento-shell\s+td[\s\S]*?color:\s*var\(--ink-primary\)/);
+    assert.match(css, /:root\[data-theme="glass"\]/);
+    assert.match(css, /SF Pro Display/);
+    assert.match(css, /backdrop-filter:\s*blur\(/);
+    assert.match(css, /prefers-reduced-transparency:\s*reduce/);
     assert.match(css, /padding:\s*5px 7px/);
     assert.match(css, /dashed/);
     assert.match(css, /rgba\(16,\s*24,\s*40,\s*0\.03\)/);
@@ -134,6 +139,7 @@ test('sidecar HTTP server v2 serves UI, /preload.js, ETag telemetry, processes, 
     assert.match(js, /renderCacheKpi/);
     assert.match(js, /hydrateCachedSnapshot/);
     assert.match(js, /applyThemeMode/);
+    assert.match(js, /applyGlassHostTokens/);
     assert.match(js, /applyThemeColor/);
     assert.match(js, /--heat-pct/);
 

@@ -1,4 +1,4 @@
-# AGY 监测面板 (`agy-telemetry-monitor` v2.8.2)
+# AGY 监测面板 (`agy-telemetry-monitor` v2.9.0)
 
 **Official-compliant local read-only MCP server, telemetry monitor, and Non-TUN proxy assistant for Google Antigravity (AGY).**
 
@@ -8,7 +8,12 @@
 
 ---
 
-## v2.8.x 变更说明
+## v2.9.0 / v2.8.x 变更说明
+
+- **Apple Liquid Glass（液态玻璃）主题与 AGY 宿主主题实时融合**：
+  - 参照 [Apple 官方设计指南（Liquid Glass / Materials / Concentricity / Typography）](https://developer.apple.com/cn/design/) 新增内置「**液态玻璃 · 融合主题**」模式：严格区分**悬浮液态玻璃功能层**（侧边栏、悬浮顶栏、胶囊分段控件、按钮、弹窗与 Tooltip，带 `backdrop-filter` 光学模糊、菲涅尔高光描边与细微指针光晕）与**克制半透明内容层**（Bento 卡片与数据表格），并遵守同心圆角几何（`22px` → `20px` → `12px` / `999px` 胶囊）。
+  - **深度融合 AGY 宿主主题**：只读实时采样 AGY `/preload.js` 注入的 `--background`、`--card`、`--foreground`、`--muted-foreground`、`--primary`、`--primary-foreground`，自动适配深/浅双极性与宿主主题色（如 `Denia`、`One Dark`、`Catppuccin`、`Default` 等），并内置 WCAG AA/AAA 对比度校验守卫，完整支持 `prefers-reduced-transparency`、`prefers-contrast`、`prefers-reduced-motion` 与 `forced-colors`。
+  - **Apple 字体排版体系**：采用 `SF Pro Display` / `SF Pro Text` / `PingFang SC` / `SF Mono` 光学分级字栈、13px macOS 标准正文基准、标题负字距与小字正字距调节，以及全量 `tabular-nums` 等宽数字对齐。
 
 - **进程监视实时模型名动态识别（零硬编码、零客户端修改）**：
   - `agy_telemetry_processes` MCP 工具、`/api/processes` 接口及面板「调用与进程 → 本地只读进程监视器」新增**实时运行模型**归属展示：仅基于官方被动生命周期 Hook（`PreInvocation` / `PostToolUse` / `PostInvocation` / `SessionStart` / `Stop`）与本地只读 `transcript.jsonl` 动态解析当前 AGY 运行时（`Antigravity` / `language_server`）正在使用的真实模型名与并发子会话模型，无需等待 5 秒进程轮询缓存，且绝不读取进程命令行或内存。
